@@ -166,6 +166,20 @@ textarea.inktext{position:absolute;z-index:7;min-height:0;margin:0;padding:0 2px
 .linklayer .urlchips{position:absolute;left:8px;bottom:8px;display:flex;flex-wrap:wrap;gap:6px;max-width:calc(100% - 16px)}
 .linklayer .urlchips a{position:static;border-radius:var(--radius-sm)}
 .linklayer .urlchips a:hover{background:var(--b)}
+.timerbox{position:absolute;left:10px;top:10px;z-index:7;min-width:7.5em;padding:8px 18px;border-radius:var(--radius-sm);border-left:8px solid var(--accent);background:var(--card);box-shadow:var(--shadow-hover);text-align:center;pointer-events:none}
+.timerbox .tt{font-size:.85rem;font-weight:700;color:var(--text-soft);max-width:14em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.timerbox .tn{font-family:var(--font-title);font-size:clamp(1.6rem,1.2rem + 2vw,2.8rem);line-height:1.15;font-variant-numeric:tabular-nums}
+.timerbox.warn .tn{color:var(--danger-dark)}
+.timerbox.done{border-left-color:var(--danger);background:var(--danger-soft)}
+.timerbox .pinx{pointer-events:auto;opacity:.75;width:26px;height:26px;right:-10px;top:-10px}
+.qmedia{display:block;max-width:100%;max-height:min(38vh,460px);margin:0 auto 14px;border-radius:12px;background:var(--stage)}
+img.qmedia{cursor:zoom-in}
+video.qmedia{width:min(100%,46rem)}
+.qmedia.yt{width:min(100%,46rem);aspect-ratio:16/9;max-height:none}
+.qmedia.yt iframe{display:block;width:100%;height:100%;border:0;border-radius:12px}
+.mbox{border:2px dashed var(--sub-dark);border-radius:var(--radius-sm);padding:12px;background:var(--stage)}
+.mbox.over{border-color:var(--primary);background:var(--selected)}
+.mbox img,.mbox video{display:block;max-width:100%;max-height:220px;margin:0 auto;border-radius:10px}
 .grip{flex:none;width:36px;min-height:44px;border:0;border-radius:10px;background:transparent;color:var(--text-soft);font-size:1.2rem;cursor:grab;touch-action:none}
 .grip:hover,.grip:focus-visible{background:var(--selected);color:var(--primary-dark);outline:none}
 .item.dragging{opacity:.45}
@@ -766,6 +780,88 @@ function dragSort(list){
   list.addEventListener('keydown',e=>{ const g=e.target.closest&&e.target.closest('.grip'); if(!g||(e.key!=='ArrowUp'&&e.key!=='ArrowDown')) return; e.preventDefault(); const i=+g.closest('.item').dataset.i, j=i+(e.key==='ArrowUp'?-1:1); if(j<0||j>=E.items.length) return; moveItem(i,j-i); const ng=document.querySelector('#elist .item[data-i="'+j+'"] .grip'); if(ng) ng.focus(); });
 }
 
+/* ===== 활동 문제에 붙이는 그림·동영상 ===== */
+const ytId=u=>{ const m=String(u||'').match(/(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/))([\w-]{6,20})/i); return m?m[1]:''; };
+const ourFile=u=>typeof u==='string'&&u.indexOf(PINSRC)===0;
+function mediaEl(it){
+  const m=it&&it.media; if(!m) return null;
+  if(m.k==='img'&&ourFile(m.src)) return h('img',{class:'qmedia',src:m.src,alt:'문제 그림',title:'누르면 크게 보기',onclick:()=>{ const md=modal('🖼 문제 그림',h('div',null,h('img',{src:m.src,alt:'문제 그림',style:'display:block;width:100%;border-radius:12px'}),h('button',{class:'btn btn-sub',style:'margin-top:12px',onclick:()=>md.close()},'닫기')),{wide:true}); }});
+  if(m.k==='vid'&&ourFile(m.src)) return h('video',{class:'qmedia',src:m.src,controls:true,playsinline:true,preload:'metadata'});
+  if(m.k==='yt'&&/^[\w-]{6,20}$/.test(m.id||'')) return h('div',{class:'qmedia yt'},h('iframe',{src:'https://www.youtube-nocookie.com/embed/'+m.id+'?rel=0',title:'동영상',allow:'accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen',allowfullscreen:true,loading:'lazy',referrerpolicy:'strict-origin-when-cross-origin'}));
+  return null;
+}
+function refill(el,kids){ if(!el) return; el.replaceChildren(); const t=h('div',null,kids); while(t.firstChild) el.append(t.firstChild); }
+async function uploadMedia(blob,ext,type){
+  const folder=(await arpc('upload_begin')).folder, path=folder+'/'+rid()+ext;
+  const r=await client().storage.from('slides').upload(path,blob,{contentType:type,cacheControl:'31536000'});
+  if(r.error) throw new Error('파일을 올리지 못했습니다: '+r.error.message);
+  return PINSRC+path;
+}
+/* 편집 창의 첨부 칸: 붙여넣기, 끌어다 놓기, 파일 선택, 유튜브 주소 */
+function mediaBox(init,onChange){
+  let media=init||null, busy=false;
+  const box=h('div',{class:'mbox'}), file=h('input',{type:'file',accept:'image/*,video/mp4,video/webm',hidden:true});
+  const set=m=>{ media=m; draw(); if(onChange) onChange(m); };
+  const put=async f=>{
+    if(busy||!f) return; busy=true; draw('올리는 중…');
+    try{
+      if(/^image\//.test(f.type)){
+        const bmp=await createImageBitmap(f), sc=Math.min(1,1600/bmp.width), cv=document.createElement('canvas'); cv.width=Math.round(bmp.width*sc); cv.height=Math.round(bmp.height*sc);
+        const ctx=cv.getContext('2d'); ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height); ctx.drawImage(bmp,0,0,cv.width,cv.height);
+        const src=await uploadMedia(await canvasBlob(cv),'.jpg','image/jpeg'); busy=false; set({k:'img',src:src,w:cv.width,h:cv.height});
+      }else if(f.type==='video/mp4'||f.type==='video/webm'){
+        if(f.size>50*1024*1024) throw new Error('동영상은 50MB까지 올릴 수 있습니다. 더 큰 영상은 유튜브에 올리고 주소를 넣어 주세요.');
+        const src=await uploadMedia(f,f.type==='video/mp4'?'.mp4':'.webm',f.type); busy=false; set({k:'vid',src:src});
+      }else throw new Error('이미지(PNG·JPG)나 동영상(MP4·WebM) 파일만 넣을 수 있습니다.');
+    }catch(e){ busy=false; draw(); toast(msg(e)); }
+  };
+  function draw(note){
+    if(note){ box.replaceChildren(h('p',{class:'soft center',role:'status'},note)); return; }
+    if(media){
+      const pv=media.k==='img'?h('img',{src:media.src,alt:'첨부한 그림'}):media.k==='vid'?h('video',{src:media.src,controls:true,preload:'metadata'}):h('img',{src:'https://i.ytimg.com/vi/'+media.id+'/mqdefault.jpg',alt:'유튜브 동영상 미리보기'});
+      box.replaceChildren(pv,h('div',{class:'row',style:'margin-top:8px;justify-content:center'},h('span',{class:'chip b'},media.k==='img'?'🖼 그림':media.k==='vid'?'🎬 동영상':'🎬 유튜브'),h('button',{class:'btn btn-ghost btn-sm',type:'button',onclick:()=>set(null)},'지우기'))); return;
+    }
+    const yt=h('input',{type:'text',placeholder:'유튜브 주소를 넣어도 됩니다','aria-label':'유튜브 주소'}), add=()=>{ const id=ytId(yt.value); if(!id){ toast('유튜브 주소를 확인해 주세요'); return; } set({k:'yt',id:id}); };
+    yt.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); add(); } });
+    box.replaceChildren(h('p',{class:'soft small',style:'margin:0 0 8px'},'캡처한 화면을 붙여넣거나(Ctrl+V) 파일을 여기로 끌어다 놓으세요.'),
+      h('div',{class:'row'},h('button',{class:'btn btn-sub btn-sm',type:'button',onclick:()=>{ file.accept='image/*'; file.click(); }},'🖼 이미지 첨부'),h('button',{class:'btn btn-sub btn-sm',type:'button',onclick:()=>{ file.accept='video/mp4,video/webm'; file.click(); }},'🎬 동영상 첨부')),
+      h('div',{class:'row',style:'margin-top:8px;flex-wrap:nowrap'},yt,h('button',{class:'btn btn-ghost btn-sm',type:'button',onclick:add},'넣기')));
+  }
+  file.onchange=()=>{ put(file.files[0]); file.value=''; };
+  box.addEventListener('dragover',e=>{ e.preventDefault(); box.classList.add('over'); }); box.addEventListener('dragleave',()=>box.classList.remove('over'));
+  box.addEventListener('drop',e=>{ e.preventDefault(); box.classList.remove('over'); put(e.dataTransfer&&e.dataTransfer.files[0]); });
+  draw();
+  return {el:h('div',null,box,file),get:()=>media,busy:()=>busy,paste:e=>{ const f=Array.from((e.clipboardData&&e.clipboardData.files)||[]).find(x=>/^image\//.test(x.type)); if(f){ e.preventDefault(); put(f); } }};
+}
+
+/* ===== 타이머: 선생님이 시작하면 모든 화면에 같은 남은 시간이 보인다 ===== */
+function beep(){ try{ const C=window.AudioContext||window.webkitAudioContext; H.ac=H.ac||new C(); [0,.35,.7].forEach(d=>{ const o=H.ac.createOscillator(), g=H.ac.createGain(); o.frequency.value=880; g.gain.value=.15; o.connect(g); g.connect(H.ac.destination); o.start(H.ac.currentTime+d); o.stop(H.ac.currentTime+d+.2); }); }catch(e){} }
+function clockDraw(stage,t,off,edit){
+  if(!stage) return; let el=stage.querySelector('.timerbox');
+  if(!t||!(t.end>0)){ if(el) el.remove(); return; }
+  if(!el){ el=h('div',{class:'timerbox',role:'timer'},h('div',{class:'tt'}),h('div',{class:'tn'}),edit?h('button',{class:'pinx',type:'button','aria-label':'타이머 끝내기',title:'타이머 끝내기',onclick:()=>hSet({timer:null})},'✕'):null); stage.append(el); }
+  const left=Math.max(0,t.end-(Date.now()+off)), sec=Math.ceil(left/1000), txt=left>0?(Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')):'시간 끝!';
+  if(left>0) el._live=t.end;
+  if(el._t!==txt+t.title){ el._t=txt+t.title; el.querySelector('.tn').textContent=txt; el.querySelector('.tt').textContent=t.title||'타이머'; el.classList.toggle('warn',left>0&&sec<=10); el.classList.toggle('done',left<=0); }
+  if(edit&&left<=0&&el._live===t.end&&el._beep!==t.end){ el._beep=t.end; beep(); }
+}
+function hTimerDlg(){
+  if(!H.d) return; const cur=H.d.session.timer, last=lsGet('lg:timer')||{};
+  const title=h('input',{type:'text',maxlength:'40',placeholder:'예) 모둠 토의',value:(cur&&cur.title)||last.title||''}), mi=h('input',{type:'number',min:'0',max:'180',inputmode:'numeric',value:String(Math.floor((last.secs||180)/60)),'aria-label':'분'}), se=h('input',{type:'number',min:'0',max:'59',inputmode:'numeric',value:String((last.secs||180)%60),'aria-label':'초'}), err=h('div',{class:'err',role:'alert'});
+  const start=()=>{
+    const secs=Math.round((+mi.value||0)*60+(+se.value||0)); if(!(secs>0)||secs>86400){ err.textContent='시간을 1초 이상으로 정해 주세요.'; return; }
+    const t={title:title.value.trim(),secs:secs}; lsSet('lg:timer',t);
+    try{ const C=window.AudioContext||window.webkitAudioContext; H.ac=H.ac||new C(); if(H.ac.resume) H.ac.resume(); }catch(e){}
+    hSet({timer:t}); m.close();
+  };
+  [title,mi,se].forEach(x=>x.addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.isComposing){ e.preventDefault(); start(); } }));
+  const m=modal('⏱ 타이머',h('div',null,
+    h('label',{class:'f'},h('span',null,'제목'),title),
+    h('div',{class:'f'},h('span',null,'시간'),h('div',{class:'row',style:'flex-wrap:nowrap'},mi,h('span',null,'분'),se,h('span',null,'초'))),
+    h('div',{class:'row',style:'margin-bottom:12px'},[1,3,5,10,15].map(n=>h('button',{class:'btn btn-ghost btn-sm',type:'button',onclick:()=>{ mi.value=String(n); se.value='0'; }},n+'분'))),
+    err,h('div',{class:'row'},h('button',{class:'btn',onclick:start},cur?'다시 시작':'시작'),cur?h('button',{class:'btn btn-danger',onclick:()=>{ hSet({timer:null}); m.close(); }},'타이머 끝내기'):null,h('button',{class:'btn btn-sub',onclick:()=>m.close()},'취소'))));
+}
+
 /* ===== 첫 화면 ===== */
 function viewLanding(){
   cleanup();
@@ -900,9 +996,10 @@ function renderP0(){
   const st=s.st||{}, key=item.type==='draw'?[item.id,!!st.open,st.t].join('|'):[item.id,!!st.open,item.type==='quiz'&&!!st.reveal,JSON.stringify(s.my),item.answer].join('|'), rkey=JSON.stringify(s.results||null);
   if(key!==P.mainKey){
     P.mainKey=key; P.resKey='';
-    inter.replaceChildren(h('div',{class:'inter',style:'--tone:var('+KIND[item.type].t+')'},
-      h('span',{class:'chip'},KIND[item.type].e+' '+kindName(item)),h('div',{class:'q'},item.q),
-      h('div',{id:'ptimer'}),h('div',{id:'pform'},pForm(item,st,s.my)),h('div',{id:'pres'})));
+    if(P.cardId!==item.id||!document.getElementById('pform')){ P.cardId=item.id; inter.replaceChildren(h('div',{class:'inter',style:'--tone:var('+KIND[item.type].t+')'},
+      h('span',{class:'chip'},KIND[item.type].e+' '+kindName(item)),h('div',{class:'q'},item.q),mediaEl(item),
+      h('div',{id:'ptimer'}),h('div',{id:'pform'}),h('div',{id:'pres'}))); }
+    refill(document.getElementById('pform'),pForm(item,st,s.my)); document.getElementById('pres').replaceChildren();
   }
   if(rkey!==P.resKey){
     P.resKey=rkey; const box=document.getElementById('pres'); if(!box) return; box.replaceChildren();
@@ -914,6 +1011,7 @@ function renderP0(){
   }
 }
 function pTick(){
+  clockDraw(document.getElementById('pstage'),P.s&&P.s.timer,P.off,false);
   const s=P.s, box=document.getElementById('ptimer'); if(!s||!box) return;
   const item=s.items[P.view], st=s.st||{};
   if(!item||item.type!=='quiz'||!(item.seconds>0)||!st.open||s.my){ if(box.firstChild) box.replaceChildren(); return; }
@@ -1113,7 +1211,7 @@ function renderEditor(){
     h('div',{class:'list',id:'elist'},adder(0),E.items.map((it,i)=>[
       h('div',{class:'item','data-i':i},h('button',{class:'grip',type:'button','aria-label':(i+1)+'번 항목 끌어서 순서 바꾸기',title:'끌어서 순서 바꾸기 (키보드는 ↑ ↓)'},'⠿'),h('div',{class:'no'},i+1),
         it.type==='slide'?h('img',{class:'thumb',src:it.img,alt:'슬라이드 '+(i+1),loading:'lazy'}):h('div',{class:'kind',style:'--tone:var('+KIND[it.type].t+')','aria-hidden':'true'},KIND[it.type].e),
-        h('div',{class:'grow'},it.type==='slide'?[h('span',{class:'soft'},'슬라이드'),linkCount(it)?h('span',{class:'chip b',style:'margin-left:8px'},'🔗 링크 '+linkCount(it)+'개'):null]:[h('span',{class:'chip'},kindName(it)),h('div',{style:'font-weight:600;margin-top:4px'},it.q||'(질문 없음)'),isShort(it)?h('div',{class:'soft small'},it.answers&&it.answers.length?'정답: '+it.answers.join(', '):'선생님이 직접 채점'):null,it.options?h('div',{class:'soft small'},it.options.map((o,j)=>(it.type==='quiz'&&it.answer===j?'✔':'')+o).join(' / ')):null]),
+        h('div',{class:'grow'},it.type==='slide'?[h('span',{class:'soft'},'슬라이드'),linkCount(it)?h('span',{class:'chip b',style:'margin-left:8px'},'🔗 링크 '+linkCount(it)+'개'):null]:[h('span',{class:'chip'},kindName(it)),it.media||(it.type==='draw'&&it.bg==='img')?h('span',{class:'chip b',style:'margin-left:6px'},it.media&&it.media.k!=='img'?'🎬 동영상':'🖼 그림'):null,h('div',{style:'font-weight:600;margin-top:4px'},it.q||'(질문 없음)'),isShort(it)?h('div',{class:'soft small'},it.answers&&it.answers.length?'정답: '+it.answers.join(', '):'선생님이 직접 채점'):null,it.options?h('div',{class:'soft small'},it.options.map((o,j)=>(it.type==='quiz'&&it.answer===j?'✔':'')+o).join(' / ')):null]),
         h('div',{class:'row',style:'gap:4px'},
           it.type!=='slide'?h('button',{class:'btn btn-sub btn-sm','aria-label':'고치기',onclick:()=>editItem(it,-1)},'✏️'):h('button',{class:'btn btn-sub btn-sm','aria-label':'링크 넣기',title:'이 슬라이드에 링크 넣기',onclick:()=>editLinks(it)},'🔗'),
           h('button',{class:'btn btn-ghost btn-sm','aria-label':'위로',disabled:i===0,onclick:()=>moveItem(i,-1)},'↑'),
@@ -1128,9 +1226,11 @@ function prevSlide(at){ for(let i=at-1;i>=0;i--) if(E.items[i].type==='slide') r
 function editItem(it,at){
   const isNew=at>=0, q=h('textarea',{maxlength:'200',style:'min-height:4em'}); q.value=it.q||'';
   const pos=at>=0?at:E.items.findIndex(x=>x.id===it.id), ps=prevSlide(pos);
+  const pic=it.type==='draw'&&it.bg==='img'&&!!it.img&&(!ps||it.img!==ps.img), bg0=it.bg==='img'?(pic?'pic':'img'):(it.bg||'blank');
+  const mb=mediaBox(it.media?Object.assign({},it.media):pic?{k:'img',src:it.img,w:1,h:it.ar||0.5625}:null,m=>{ if(it.type!=='draw') return; if(m&&m.k==='img') bg.value='pic'; else if(bg.value==='pic') bg.value='blank'; });
   const kind=h('select',null,h('option',{value:'choice',selected:!isShort(it)},'객관식 (보기에서 고르기)'),h('option',{value:'short',selected:isShort(it)},'주관식 (직접 쓰기)'));
   const answers=h('textarea',{placeholder:'예) 세종대왕\n세종',style:'min-height:4.5em'}); answers.value=(it.answers||[]).join('\n');
-  const bg=h('select',null,[['blank','빈 화면'],['grid','모눈'],['lines','줄 공책']].concat(ps||it.bg==='img'?[['img','바로 앞 슬라이드 위에 풀기']]:[]).map(x=>h('option',{value:x[0],selected:(it.bg||'blank')===x[0]},x[1])));
+  const bg=h('select',null,[['blank','빈 화면'],['grid','모눈'],['lines','줄 공책']].concat(ps?[['img','바로 앞 슬라이드 위에 풀기']]:[]).concat([['pic','첨부한 이미지 위에 풀기']]).map(x=>h('option',{value:x[0],selected:bg0===x[0]},x[1])));
   const opts=h('textarea',{placeholder:'한 줄에 보기 하나씩'}); opts.value=(it.options||[]).join('\n');
   const ans=h('select'), secs=h('select',null,[0,10,20,30,60,90].map(s=>h('option',{value:s,selected:(it.seconds||0)===s},s?s+'초':'제한 없음')));
   const explain=h('input',{type:'text',maxlength:'200',value:it.explain||''}), multi=h('input',{type:'checkbox',checked:!!it.multi}), live=h('input',{type:'checkbox',checked:it.live!==false});
@@ -1141,6 +1241,7 @@ function editItem(it,at){
   let fOpt,fAns,fTxt; const err=h('div',{class:'err',role:'alert'}), ok=h('button',{class:'btn'},isNew?'추가':'확인');
   const m=modal(KIND[it.type].e+' '+KIND[it.type].n,h('div',null,
     h('label',{class:'f'},h('span',null,'질문'),q),
+    h('div',{class:'f'},h('span',null,'그림·동영상 (선택)'),mb.el),
     it.type==='quiz'?h('label',{class:'f'},h('span',null,'문제 형식'),kind):null,
     it.type==='draw'?h('label',{class:'f'},h('span',null,'풀이 바탕'),bg):null,
     it.type==='poll'||it.type==='quiz'?fOpt=h('label',{class:'f'},h('span',null,'보기'),opts):null,
@@ -1149,14 +1250,19 @@ function editItem(it,at){
     it.type==='cloud'?h('label',{class:'f'},h('span',null,'한 사람이 낼 수 있는 낱말 수'),max):null,
     it.type==='poll'||it.type==='cloud'?h('label',{class:'chk'},live,'응답하는 동안 결과를 바로 보여 주기'):null,
     err,h('div',{class:'row'},ok,h('button',{class:'btn btn-sub',onclick:()=>m.close()},'취소'))));
+  m.box.addEventListener('paste',mb.paste);
   const sw=()=>{ if(it.type!=='quiz') return; const sh=kind.value==='short'; fOpt.hidden=fAns.hidden=sh; fTxt.hidden=!sh; }; kind.onchange=sw; sw();
   ok.onclick=()=>{
     const o=lines(), short=it.type==='quiz'&&kind.value==='short';
+    if(mb.busy()) return err.textContent='파일을 올리는 중입니다. 잠시만 기다려 주세요.';
     if(!q.value.trim()) return err.textContent='질문을 입력해 주세요.';
+    const md=mb.get();
+    if(it.type==='draw'&&bg.value==='pic'&&!(md&&md.k==='img')) return err.textContent='풀이 바탕으로 쓸 이미지를 먼저 첨부해 주세요.';
     if((it.type==='poll'||(it.type==='quiz'&&!short))&&(o.length<2||o.length>10)) return err.textContent='보기는 2~10개로 적어 주세요.';
     const n={id:it.id,type:it.type,q:q.value.trim()};
     if(it.type==='poll'){ n.options=o; n.multi=multi.checked; n.live=live.checked; }
-    if(it.type==='draw'){ n.bg=bg.value; if(n.bg==='img'){ const src=ps||it; n.img=src.img; n.ar=ps?(ps.w>0?Math.round(ps.h/ps.w*1e4)/1e4:0.5625):it.ar; } }
+    if(it.type==='draw'&&bg.value==='pic'){ n.bg='img'; n.img=md.src; n.ar=Math.round(md.h/md.w*1e4)/1e4; }
+    else{ if(it.type==='draw'){ n.bg=bg.value; if(n.bg==='img'){ const src=ps||it; n.img=src.img; n.ar=ps?(ps.w>0?Math.round(ps.h/ps.w*1e4)/1e4:0.5625):it.ar; } } if(md) n.media=md; }
     if(it.type==='quiz'){ if(short){ n.kind='short'; n.answers=answers.value.split('\n').map(x=>x.trim().slice(0,200)).filter(Boolean).slice(0,30); } else { n.options=o; n.answer=Math.min(o.length-1,+ans.value||0); } n.seconds=+secs.value; if(explain.value.trim()) n.explain=explain.value.trim(); }
     if(it.type==='cloud'){ n.max=+max.value; n.live=live.checked; }
     if(it.note) n.note=it.note;
@@ -1250,7 +1356,7 @@ async function viewHost(sid){
       h('button',{class:'btn btn-ghost btn-sm',id:'hfull','aria-label':'전체 보기',title:'전체 보기: 메뉴를 아래 한 줄로 모으고 교안을 크게 봅니다',onclick:()=>hPresent(!document.getElementById('hroom').classList.contains('present'))},'⛶'),
       h('button',{class:'btn btn-sub btn-sm',id:'hsidebtn',onclick:()=>{ H.side=!H.side; H.sideKey=''; renderH(); }},'☰ 패널')),
     h('div',{class:'body'},stage,h('div',{class:'side',id:'hside'})),
-    h('div',{class:'bar',id:'hbot'},h('button',{class:'btn btn-sub',id:'hprev',onclick:()=>hGo(-1)},'◀ 이전'),h('span',{class:'chip',id:'hpage'}),h('button',{class:'btn',id:'hnext',onclick:()=>hGo(1)},'다음 ▶'),h('button',{class:'btn btn-ghost',id:'hpen',onclick:()=>{ H.pen=!H.pen; renderH(); }},'✏️ 판서'),h('button',{class:'btn btn-ghost',id:'hboard',onclick:()=>{ const on=!H.d.session.board; if(on) H.pen=true; hSet({board:on}); }},'빈 칠판'),h('button',{class:'btn btn-ghost',id:'hcap',title:'화면 일부를 캡처해 고정합니다 (F1)',onclick:hCapture},'📌 캡처'),h('span',{class:'grow',id:'hgrow'}),h('div',{class:'row',id:'hctl'}),h('button',{class:'btn btn-ghost',id:'hfold',title:'메뉴 접기',onclick:()=>hFold(true)},'▼ 접기'))));
+    h('div',{class:'bar',id:'hbot'},h('button',{class:'btn btn-sub',id:'hprev',onclick:()=>hGo(-1)},'◀ 이전'),h('span',{class:'chip',id:'hpage'}),h('button',{class:'btn',id:'hnext',onclick:()=>hGo(1)},'다음 ▶'),h('button',{class:'btn btn-ghost',id:'hpen',onclick:()=>{ H.pen=!H.pen; renderH(); }},'✏️ 판서'),h('button',{class:'btn btn-ghost',id:'hboard',onclick:()=>{ const on=!H.d.session.board; if(on) H.pen=true; hSet({board:on}); }},'빈 칠판'),h('button',{class:'btn btn-ghost',id:'hcap',title:'화면 일부를 캡처해 고정합니다 (F1)',onclick:hCapture},'📌 캡처'),h('button',{class:'btn btn-ghost',id:'hclock',title:'타이머를 모든 화면에 띄웁니다',onclick:hTimerDlg},'⏱ 타이머'),h('span',{class:'grow',id:'hgrow'}),h('div',{class:'row',id:'hctl'}),h('button',{class:'btn btn-ghost',id:'hfold',title:'메뉴 접기',onclick:()=>hFold(true)},'▼ 접기'))));
   hInkInit(stage);
   H.notes={}; H.pchain=Promise.resolve(); H.pins=makePins(stage,{edit:true,onChange:hPinsSave});
   arpc('host_ink_get',{p_session:sid,p_key:'_pins'}).then(r=>{ if(g===H.gen&&H.pins) H.pins.set(r.strokes); }).catch(()=>{});
@@ -1301,6 +1407,7 @@ function throttle(fn,ms){ let last=0,t=null; return function(){ const n=Date.now
 const hRelay=throttle(()=>{ const d=H.d; if(!d||!H.ch) return; const it=d.deck.items[d.session.cur], st=it&&d.session.item_state[it.id]; if(st&&st.reveal) H.ch.send({type:'broadcast',event:'res',payload:{}}); },1200);
 const hRelayQ=throttle(()=>{ if(H.ch) H.ch.send({type:'broadcast',event:'qna',payload:{}}); },1500);
 function hTick(){
+  clockDraw(document.getElementById('hstage'),H.d&&H.d.session.timer,H.off,true);
   const d=H.d, box=document.getElementById('htimer'); if(!d||!box) return;
   const it=d.deck.items[d.session.cur], st=(it&&d.session.item_state[it.id])||{};
   if(!it||it.type!=='quiz'||!(it.seconds>0)||!st.open||!st.t){ if(box.firstChild) box.replaceChildren(); return; }
@@ -1316,6 +1423,7 @@ function hSet(patch){
   if('lock' in patch) s.lock=patch.lock;
   if('board' in patch) s.board=patch.board;
   if('react' in patch) s.react=patch.react;
+  if('timer' in patch) s.timer=patch.timer?{title:patch.timer.title,secs:patch.timer.secs,end:Date.now()+H.off+patch.timer.secs*1000}:null;
   if('qna' in patch) s.qna=patch.qna;
   if('cur' in patch){ s.cur=patch.cur; H.d.results=null; }
   if(patch.item){ const st=s.item_state[patch.item]||(s.item_state[patch.item]={}); if('open' in patch) st.open=patch.open; if('reveal' in patch) st.reveal=patch.reveal; }
@@ -1345,12 +1453,14 @@ function renderH0(){
     if(s.board) inter.replaceChildren();
     else if(!item) inter.replaceChildren(h('div',{class:'inter center'},h('div',{class:'q'},'교안이 비어 있습니다'),h('p',{class:'soft'},'목록으로 돌아가 교안을 편집해 주세요.')));
     else if(item.type==='slide') inter.replaceChildren();
-    else if(item.type==='draw'){ H.wall=makeWall(H.sid,item); inter.replaceChildren(h('div',{class:'inter full',style:'--tone:var('+KIND.draw.t+')'},h('span',{class:'chip'},KIND.draw.e+' '+KIND.draw.n),h('div',{class:'q'},item.q),H.wall.el)); H.wall.start(); }
-    else inter.replaceChildren(h('div',{class:'inter',style:'--tone:var('+KIND[item.type].t+')'},
-      h('div',{class:'row'},h('span',{class:'chip'},KIND[item.type].e+' '+kindName(item)),h('span',{class:'chip y'},'응답 '+res.total+'명'),st.open?h('span',{class:'chip b'},'응답 받는 중'):h('span',{class:'chip r'},'마감')),
-      h('div',{class:'q'},item.q),h('div',{id:'htimer'}),
+    else if(item.type==='draw'){ H.wall=makeWall(H.sid,item); inter.replaceChildren(h('div',{class:'inter full',style:'--tone:var('+KIND.draw.t+')'},h('span',{class:'chip'},KIND.draw.e+' '+KIND.draw.n),h('div',{class:'q'},item.q),mediaEl(item),H.wall.el)); H.wall.start(); }
+    else{
+      if(H.cardId!==item.id||!document.getElementById('hbody')){ H.cardId=item.id; inter.replaceChildren(h('div',{class:'inter',style:'--tone:var('+KIND[item.type].t+')'},h('div',{class:'row',id:'hchips'}),h('div',{class:'q'},item.q),mediaEl(item),h('div',{id:'htimer'}),h('div',{id:'hbody'}))); }
+      refill(document.getElementById('hchips'),[h('span',{class:'chip'},KIND[item.type].e+' '+kindName(item)),h('span',{class:'chip y'},'응답 '+res.total+'명'),st.open?h('span',{class:'chip b'},'응답 받는 중'):h('span',{class:'chip r'},'마감')]);
+      refill(document.getElementById('hbody'),
       st.reveal?(item.type==='cloud'?cloudEl(res.words):[isShort(item)?[item.answers&&item.answers.length?h('p',{style:'font-weight:700'},'✔ 정답: '+item.answers.join(', ')):null,textsEl(res.texts,(k,ok)=>hGrade(item.id,k,ok))]:barsEl(item,res),item.type==='quiz'&&item.explain?h('p',null,'💡 '+item.explain):null,boardEl(res.board)])
-               :isShort(item)?h('p',{class:'soft'},'참여자가 답을 쓰고 있어요. 공개하면 모든 답이 보이고, 답마다 정답과 오답을 정할 수 있습니다.'):h('div',{class:'opts'},(item.options||[]).map((o,i)=>h('div',{class:'opt'},h('span',{class:'k'},i+1),h('span',{class:'grow'},o))))));
+               :isShort(item)?h('p',{class:'soft'},'참여자가 답을 쓰고 있어요. 공개하면 모든 답이 보이고, 답마다 정답과 오답을 정할 수 있습니다.'):h('div',{class:'opts'},(item.options||[]).map((o,i)=>h('div',{class:'opt'},h('span',{class:'k'},i+1),h('span',{class:'grow'},o)))));
+    }
   }
   const ctlKey=(!item||item.type==='slide'||s.board)?'':[item.id,item.type,!!st.open,!!st.reveal].join('|');
   if(ctlKey!==H.ctlKey){

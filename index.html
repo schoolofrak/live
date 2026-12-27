@@ -163,6 +163,14 @@ textarea.inktext{position:absolute;z-index:7;min-height:0;margin:0;padding:0 2px
 .linklayer a{position:absolute;pointer-events:auto;border-radius:4px;cursor:pointer}
 .linklayer a:hover{background:color-mix(in srgb,var(--accent) 30%,transparent)}
 .linklayer a:focus-visible{outline:3px solid var(--accent)}
+.linklayer .urlchips{position:absolute;left:8px;bottom:8px;display:flex;flex-wrap:wrap;gap:6px;max-width:calc(100% - 16px)}
+.linklayer .urlchips a{position:static;border-radius:var(--radius-sm)}
+.linklayer .urlchips a:hover{background:var(--b)}
+.grip{flex:none;width:36px;min-height:44px;border:0;border-radius:10px;background:transparent;color:var(--text-soft);font-size:1.2rem;cursor:grab;touch-action:none}
+.grip:hover,.grip:focus-visible{background:var(--selected);color:var(--primary-dark);outline:none}
+.item.dragging{opacity:.45}
+.item.dropbefore{box-shadow:0 -4px 0 var(--primary),var(--shadow)}
+.item.dropafter{box-shadow:0 4px 0 var(--primary),var(--shadow)}
 /* 목록 */
 .list{display:grid;gap:10px}
 .item{display:flex;gap:12px;align-items:center;background:var(--card);border-radius:var(--radius-sm);box-shadow:var(--shadow);padding:10px 12px;min-width:0}
@@ -294,7 +302,7 @@ function loadScript(src){ return new Promise((ok,no)=>{ const s=document.createE
 function joinUrl(code){ return (PUBLIC_URL||BOOT.appUrl||'')+'?c='+encodeURIComponent(code); }
 function cleanup(){ clearInterval(P.poll); clearInterval(P.tick); clearInterval(H.poll); clearInterval(H.tick); clearTimeout(P.dt); if(H.wall){ H.wall.stop(); H.wall=null; } hNoteFlush(); for(const o of [P,H]){ if(o.ink){ o.ink.stop(); o.ink=null; } if(o.pins){ o.pins.stop(); o.pins=null; } } H.gen=(H.gen||0)+1; for(const o of [P,H]){ for(const k of ['ch','hch']){ if(o[k]){ try{ client().removeChannel(o[k]); }catch(e){} o[k]=null; } } } document.onkeydown=null; document.querySelectorAll('.drawer,.scrim').forEach(x=>x.remove()); }
 
-/* ===== 결과 그리기 (강사·참여자 공용) ===== */
+/* ===== 결과 그리기 (선생님·참여자 공용) ===== */
 function barsEl(item,res,mine){
   const total=Math.max(1,(res&&res.total)||0), counts=(res&&res.counts)||[];
   return h('div',{class:'bars'},(item.options||[]).map((o,i)=>{
@@ -345,7 +353,7 @@ function setSlide(stage,item){
 }
 function preload(item){ if(item&&item.type==='slide'){ const i=new Image(); i.src=item.img; } }
 
-/* ===== 판서 도구 (강사 판서·참여자 풀이 공용) ===== */
+/* ===== 판서 도구 (선생님 판서·참여자 풀이 공용) ===== */
 const PEN=['#1F2A26','#E0322B','#1F6FD6','#1E9A50','#F2B705'], PENN=['검정','빨강','파랑','초록','노랑'], U=2000, SHAPES={l:1,r:1,o:1,a:1}, TSIZES=[28,36,44,56,72,96,128];
 const TLD='com|net|org|kr|io|ai|edu|gov|me|app|dev|co|info|biz|tv|xyz|site|page|link|us|jp|cn|uk|de|fr|eu|ca|au|in|gg|cc|ly|be|to|sh|gl|tw|hk|sg|vn|cloud|online|store|shop|blog|tech|live|world|studio|design|team|space|wiki|zone|run';
 const URLRE=new RegExp('https?:\\/\\/[^\\s<>"\']+|(?:[a-z0-9][a-z0-9-]*\\.)+(?:'+TLD+')(?![a-z0-9-])(?:[\\/?#][^\\s<>"\']*)?','gi');
@@ -515,7 +523,7 @@ function penBar(pad,o){
   bar.addEventListener('mousedown',e=>e.preventDefault()); // 버튼을 눌러도 글자 상자의 커서가 유지되게
   draw(); return bar;
 }
-/* 강사 판서 층: 슬라이드나 빈 칠판 위에 겹쳐 놓는다. o.get(key) 로 저장된 판서를 읽는다 */
+/* 선생님 판서 층: 슬라이드나 빈 칠판 위에 겹쳐 놓는다. o.get(key) 로 저장된 판서를 읽는다 */
 function makeInk(stage,o){
   const board=h('div',{class:'blankboard',hidden:true}), iv={key:null,cache:{},vers:{},pending:0,board:board}; let busy=false,again=false,dead=false;
   const pad=iv.pad=makePad({onPart:s=>o.onPart&&o.onPart(iv.key,s),onEnd:s=>o.onEnd&&o.onEnd(iv.key,s),onTap:()=>o.onTap&&o.onTap(),onBack:()=>o.onBack&&o.onBack()});
@@ -528,7 +536,7 @@ function makeInk(stage,o){
     pad.el.style.left=l+'px'; pad.el.style.top=t+'px'; pad.size(w,hh); links.style.cssText='left:'+l+'px;top:'+t+'px;width:'+w+'px;height:'+hh+'px'; iv.links();
   };
   iv.fit=fit;
-  iv.links=()=>{ const ms=pad.tool.m==='p'&&!pad.tool.e, on=!!iv.key&&(!pad.on||ms)&&!pad.el.hidden; links.hidden=!on; if(!on){ lsig=''; return; } const n=pad.strokes.length, sg=[iv.key,n,n?pad.strokes[n-1].id:'',pad.el.width,pad.el.height].join('|'); if(sg===lsig) return; lsig=sg; setLinks(links,pad.el,pad.strokes); };
+  iv.links=()=>{ const ms=pad.tool.m==='p'&&!pad.tool.e, on=!!iv.key&&(!pad.on||ms)&&!pad.el.hidden; links.hidden=!on; if(!on){ lsig=''; return; } const n=pad.strokes.length, it=o.item?o.item():null, sl=it&&it.id===iv.key?it:null, sg=[iv.key,n,n?pad.strokes[n-1].id:'',pad.el.width,pad.el.height,sl?JSON.stringify([sl.links,sl.urls]):''].join('|'); if(sg===lsig) return; lsig=sg; setLinks(links,pad.el,pad.strokes); addSlideLinks(links,sl); };
   const ro=window.ResizeObserver?new ResizeObserver(fit):null; if(ro) ro.observe(stage);
   stage.addEventListener('load',fit,true);
   iv.show=(key,boardOn)=>{
@@ -606,7 +614,7 @@ function textsEl(texts,grade){
 const isShort=it=>it.type==='quiz'&&it.kind==='short';
 const kindName=it=>it.type==='quiz'?(isShort(it)?'주관식 퀴즈':'객관식 퀴즈'):KIND[it.type].n;
 
-/* ===== 캡처해서 화면에 고정 (강사가 고정하면 참여자 화면에도 같은 자리에 보인다) ===== */
+/* ===== 캡처해서 화면에 고정 (선생님이 고정하면 참여자 화면에도 같은 자리에 보인다) ===== */
 const PINSRC=SB_URL+'/storage/v1/object/public/slides/';
 function frameOf(stage){ // 지금 보이는 슬라이드나 빈 칠판의 자리. 없으면 null
   const bd=stage.querySelector('.blankboard'), img=stage.querySelector('img.slide');
@@ -662,7 +670,7 @@ function makePins(stage,o){
   pv.stop=()=>{ if(ro) ro.disconnect(); stage.removeEventListener('load',onload,true); };
   return pv;
 }
-/* 강사: 영역을 끌어서 고른 뒤 T(또는 Enter)를 누르면 화면에 고정 */
+/* 선생님: 영역을 끌어서 고른 뒤 T(또는 Enter)를 누르면 화면에 고정 */
 function hCapture(){
   const stage=document.getElementById('hstage'); if(!stage||!H.d||stage.querySelector('.capture')) return;
   const s=H.d.session, item=H.d.deck.items[s.cur], f=frameOf(stage);
@@ -688,10 +696,75 @@ function hPinsSave(list){
 }
 function pPins(){ if(P.pinBusy) { P.pinAgain=true; return; } P.pinBusy=true; rpc('p_ink',{p_session:P.sid,p_token:P.token,p_key:'_pins'}).then(r=>{ P.pinsV=r.v; if(P.pins) P.pins.set(r.strokes); }).catch(()=>{}).then(()=>{ P.pinBusy=false; if(P.pinAgain){ P.pinAgain=false; pPins(); } }); }
 function pPinsCheck(inks){ const v=(inks||{})._pins||0; if(P.pins&&v!==P.pinsV){ P.pinsV=v; if(v||P.pins.list.length) pPins(); } }
-/* 강사 메모: 슬라이드마다 적어 두는 나만의 메모 */
+/* 선생님 메모: 슬라이드마다 적어 두는 나만의 메모 */
 function noteOf(it){ return it?(H.notes&&it.id in H.notes?H.notes[it.id]:(it.note||'')):''; }
 function hNote(id,val){ (H.notes=H.notes||{})[id]=val; clearTimeout(H.noteT); const deck=H.d.deck.id; H.noteGo=()=>{ H.noteGo=null; arpc('deck_note',{p_deck:deck,p_item:id,p_note:val}).catch(e=>toast('메모를 저장하지 못했습니다. '+msg(e))); }; H.noteT=setTimeout(()=>{ if(H.noteGo) H.noteGo(); },700); }
 function hNoteFlush(){ clearTimeout(H.noteT); if(H.noteGo) H.noteGo(); }
+
+/* ===== 슬라이드 링크: 파일에서 가져온 링크(자리 있음)와 직접 넣은 링크 버튼 ===== */
+const PPTXLIB='https://cdn.jsdelivr.net/npm/pptx-preview@1.0.7/dist/pptx-preview.umd.js', H2C='https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
+const okUrl=u=>typeof u==='string'&&/^https?:\/\/\S+$/i.test(u)&&u.length<=600;
+const linkCount=it=>((it&&it.links)||[]).length+((it&&it.urls)||[]).length;
+function addSlideLinks(layer,it){
+  if(!it||it.type!=='slide') return;
+  (Array.isArray(it.links)?it.links:[]).slice(0,40).forEach(l=>{
+    if(!Array.isArray(l)||!okUrl(l[4])) return; const v=l.slice(0,4).map(Number); if(v.some(x=>!Number.isFinite(x))) return;
+    layer.append(h('a',{class:'slink',href:l[4],target:'_blank',rel:'noopener noreferrer',title:l[4],'aria-label':'링크 열기: '+l[4],style:'left:'+v[0]*100+'%;top:'+v[1]*100+'%;width:'+v[2]*100+'%;height:'+v[3]*100+'%'}));
+  });
+  const us=(Array.isArray(it.urls)?it.urls:[]).filter(u=>Array.isArray(u)&&okUrl(u[1])).slice(0,6);
+  if(us.length) layer.append(h('div',{class:'urlchips'},us.map(u=>h('a',{class:'btn btn-sm btn-accent',href:u[1],target:'_blank',rel:'noopener noreferrer',title:u[1]},'🔗 '+String(u[0]||'링크').slice(0,30)))));
+}
+/* PPTX 안의 하이퍼링크를 찾는다. 도형 자리를 알면 그 자리에, 모르면 링크 버튼으로 */
+async function pptxSize(px){
+  try{ const d=new DOMParser().parseFromString(await px._zipContents.file('ppt/presentation.xml').async('string'),'application/xml'), e=d.getElementsByTagNameNS('http://schemas.openxmlformats.org/presentationml/2006/main','sldSz')[0]; return [+e.getAttribute('cx'),+e.getAttribute('cy')]; }catch(e){ return null; }
+}
+async function pptxLinks(px,i,size){
+  const out={}, links=[], urls=[], A='http://schemas.openxmlformats.org/drawingml/2006/main', R='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  try{
+    const z=px._zipContents, name=px.slides[i].name, rf=z.file(name.replace(/slides\/([^\/]+)$/,'slides/_rels/$1.rels')); if(!rf||!size) return out;
+    const rel={}; Array.from(new DOMParser().parseFromString(await rf.async('string'),'application/xml').getElementsByTagName('Relationship')).forEach(r=>{ if(r.getAttribute('TargetMode')==='External') rel[r.getAttribute('Id')]=r.getAttribute('Target'); });
+    const doc=new DOMParser().parseFromString(await z.file(name).async('string'),'application/xml');
+    const kid=(el,n)=>Array.from(el.children).find(c=>c.localName===n), num=(el,a)=>el?+el.getAttribute(a):NaN;
+    const xf=el=>{ const pr=kid(el,'spPr')||kid(el,'grpSpPr'), x=(pr&&kid(pr,'xfrm'))||kid(el,'xfrm'); if(!x) return null; const o=kid(x,'off'), e=kid(x,'ext'), co=kid(x,'chOff'), ce=kid(x,'chExt'); const r={x:num(o,'x'),y:num(o,'y'),w:num(e,'cx'),h:num(e,'cy'),cx:num(co,'x'),cy:num(co,'y'),cw:num(ce,'cx'),ch:num(ce,'cy')}; return [r.x,r.y,r.w,r.h].some(Number.isNaN)?null:r; };
+    Array.from(doc.getElementsByTagNameNS(A,'hlinkClick')).forEach(hl=>{
+      const u=rel[hl.getAttributeNS(R,'id')]; if(!okUrl(u)) return;
+      let el=hl, box=null; while(el&&el.parentNode&&!/^(sp|pic|graphicFrame|cxnSp)$/.test(el.localName)) el=el.parentNode;
+      if(el&&el.localName) box=xf(el);
+      for(let g=el&&el.parentNode;box&&g&&g.localName;g=g.parentNode){ if(g.localName!=='grpSp') continue; const t=xf(g); if(!t||!(t.cw>0)||!(t.ch>0)){ box=null; break; } box={x:t.x+(box.x-t.cx)*t.w/t.cw,y:t.y+(box.y-t.cy)*t.h/t.ch,w:box.w*t.w/t.cw,h:box.h*t.h/t.ch}; }
+      if(box&&box.w>0&&box.h>0){ const v=[box.x/size[0],box.y/size[1],box.w/size[0],box.h/size[1]].map(n=>Math.round(Math.max(0,Math.min(1,n))*1e4)/1e4); if(!links.some(l=>l[4]===u&&l[0]===v[0]&&l[1]===v[1])) links.push(v.concat([u])); }
+      else if(!urls.some(x=>x[1]===u)){ const run=hl.parentNode&&hl.parentNode.parentNode, t=run&&run.localName==='r'?(run.textContent||'').trim():''; urls.push([(t||u.replace(/^https?:\/\//i,'').split('/')[0]).slice(0,30),u]); }
+    });
+  }catch(e){}
+  if(links.length) out.links=links.slice(0,40); if(urls.length) out.urls=urls.slice(0,6);
+  return out;
+}
+function editLinks(it){
+  const ta=h('textarea',{placeholder:'한 줄에 하나씩 적어 주세요\n예) 설문 참여 | forms.gle/abc\n예) naver.com',style:'min-height:7em'}); ta.value=(it.urls||[]).map(u=>u[0]+' | '+u[1]).join('\n');
+  const n=(it.links||[]).length, keep=h('input',{type:'checkbox',checked:true}), err=h('div',{class:'err',role:'alert'});
+  const save=()=>{
+    const lines=ta.value.split('\n').map(l=>l.trim()).filter(Boolean), urls=[];
+    for(const l of lines.slice(0,6)){ const i=l.lastIndexOf('|'); let t=i>=0?l.slice(0,i).trim():'', u=(i>=0?l.slice(i+1):l).trim(); if(!/^https?:\/\//i.test(u)) u='https://'+u; if(!okUrl(u)||u.indexOf('.')<0){ err.textContent='주소를 확인해 주세요: '+l; return; } urls.push([(t||u.replace(/^https?:\/\//i,'').split('/')[0]).slice(0,30),u]); }
+    if(urls.length) it.urls=urls; else delete it.urls; if(n&&!keep.checked) delete it.links;
+    E.dirty=true; m.close(); renderEditor();
+  };
+  const m=modal('🔗 슬라이드 링크',h('div',null,
+    h('label',{class:'f'},h('span',null,'링크 버튼 (슬라이드 왼쪽 아래에 버튼으로 보이고, 누르면 새 창으로 열려요)'),ta),
+    n?h('label',{class:'chk'},keep,'파일에서 가져온 링크 '+n+'개 유지 (슬라이드 속 글자·그림을 누르면 열림)'):h('p',{class:'soft small'},'PDF나 PPT 안에 있던 링크는 올릴 때 자동으로 들어옵니다.'),
+    err,h('div',{class:'row'},h('button',{class:'btn',onclick:save},'확인'),h('button',{class:'btn btn-sub',onclick:()=>m.close()},'취소'))));
+}
+/* 교안 편집: 손잡이를 끌어서 순서 바꾸기 */
+function dragSort(list){
+  let d=null,timer=null;
+  const rows=()=>Array.from(list.querySelectorAll('.item')), clear=()=>rows().forEach(r=>r.classList.remove('dropbefore','dropafter','dragging'));
+  const aim=()=>{ if(!d) return; const rs=rows(); let to=rs.length; for(const r of rs){ const b=r.getBoundingClientRect(); if(d.y<b.top+b.height/2){ to=+r.dataset.i; break; } } d.to=to; rs.forEach(r=>r.classList.remove('dropbefore','dropafter')); if(to<rs.length) rs[to].classList.add('dropbefore'); else if(rs.length) rs[rs.length-1].classList.add('dropafter'); };
+  const stop=(apply)=>{ if(!d) return; clearInterval(timer); const from=d.from, to=d.to; d=null; clear(); const t=to>from?to-1:to; if(apply&&t!==from){ const it=E.items.splice(from,1)[0]; E.items.splice(t,0,it); E.dirty=true; const y=window.scrollY; renderEditor(); window.scrollTo(0,y); } };
+  list.addEventListener('pointerdown',e=>{ const g=e.target.closest('.grip'); if(!g||d) return; const row=g.closest('.item'); e.preventDefault(); d={from:+row.dataset.i,to:+row.dataset.i,y:e.clientY,pid:e.pointerId}; row.classList.add('dragging'); try{ g.setPointerCapture(e.pointerId); }catch(x){}
+    timer=setInterval(()=>{ if(!d) return; const m=90; if(d.y<m) window.scrollBy(0,-Math.ceil((m-d.y)/4)); else if(d.y>window.innerHeight-m) window.scrollBy(0,Math.ceil((d.y-(window.innerHeight-m))/4)); else return; aim(); },16); });
+  list.addEventListener('pointermove',e=>{ if(!d||e.pointerId!==d.pid) return; e.preventDefault(); d.y=e.clientY; aim(); });
+  list.addEventListener('pointerup',e=>{ if(d&&e.pointerId===d.pid) stop(true); });
+  list.addEventListener('pointercancel',e=>{ if(d&&e.pointerId===d.pid) stop(false); });
+  list.addEventListener('keydown',e=>{ const g=e.target.closest&&e.target.closest('.grip'); if(!g||(e.key!=='ArrowUp'&&e.key!=='ArrowDown')) return; e.preventDefault(); const i=+g.closest('.item').dataset.i, j=i+(e.key==='ArrowUp'?-1:1); if(j<0||j>=E.items.length) return; moveItem(i,j-i); const ng=document.querySelector('#elist .item[data-i="'+j+'"] .grip'); if(ng) ng.focus(); });
+}
 
 /* ===== 첫 화면 ===== */
 function viewLanding(){
@@ -701,9 +774,9 @@ function viewLanding(){
   code.addEventListener('keydown',e=>{ if(e.key==='Enter') go(); });
   app.replaceChildren(h('div',{class:'narrow'},
     h('h1',{class:'page-title center'},h('span',{class:'hl'},'라이브 교안')),
-    h('div',{class:'card'},h('div',{class:'row',style:'margin-bottom:12px'},h('div',{class:'icon-tile','aria-hidden':'true'},'🚪'),h('div',{class:'grow'},h('div',{class:'card-title'},'연수 입장'),h('div',{class:'soft small'},'강사에게 받은 코드를 입력하세요'))),
+    h('div',{class:'card'},h('div',{class:'row',style:'margin-bottom:12px'},h('div',{class:'icon-tile','aria-hidden':'true'},'🚪'),h('div',{class:'grow'},h('div',{class:'card-title'},'연수 입장'),h('div',{class:'soft small'},'선생님에게 받은 코드를 입력하세요'))),
       code,h('div',{style:'height:12px'}),h('button',{class:'btn',style:'width:100%',onclick:go},'들어가기')),
-    h('p',{class:'center'},h('button',{class:'btn btn-ghost btn-sm',onclick:viewAdminGate},'🔑 강사 로그인'))));
+    h('p',{class:'center'},h('button',{class:'btn btn-ghost btn-sm',onclick:viewAdminGate},'🔑 선생님 로그인'))));
 }
 
 /* ===== 참여자 ===== */
@@ -726,7 +799,7 @@ async function viewJoin(code){
     return;
   }
   const name=h('input',{type:'text',maxlength:'20',placeholder:'예: 참샘초 홍길동',autocomplete:'name'});
-  const pw=h('input',{type:'password',placeholder:'강사가 알려준 비밀번호',autocomplete:'off',inputmode:'text'});
+  const pw=h('input',{type:'password',placeholder:'선생님이 알려준 비밀번호',autocomplete:'off',inputmode:'text'});
   const err=h('div',{class:'err',role:'alert'}); const btn=h('button',{class:'btn',style:'width:100%'},'입장하기');
   const sub=async()=>{
     if(btn.disabled) return;
@@ -760,7 +833,7 @@ function enterRoom(first){
       h('button',{class:'btn btn-ghost btn-sm',id:'preactbtn','aria-label':'반응 보내기','aria-expanded':'false',onclick:e=>{ const on=document.getElementById('preact').classList.toggle('open'); e.currentTarget.setAttribute('aria-expanded',on?'true':'false'); }},'😀'),
       h('span',{class:'row',id:'preact',style:'gap:6px'},REACTS.map(e=>h('button',{class:'btn btn-ghost btn-sm','aria-label':'반응 '+e,onclick:()=>pReact(e)},e))),
       h('button',{class:'btn btn-accent btn-sm',id:'pqbtn',onclick:pQna},'💬 질문'))));
-  P.draft=null; P.ink=makeInk(stage,{get:k=>rpc('p_ink',{p_session:P.sid,p_token:P.token,p_key:k}),jitter:900});
+  P.draft=null; P.ink=makeInk(stage,{item:()=>P.s?P.s.items[P.view]:null,get:k=>rpc('p_ink',{p_session:P.sid,p_token:P.token,p_key:k}),jitter:900});
   P.pinsV=-1; P.pins=makePins(stage,{});
   applyP(first);
   P.ch=client().channel('lg:'+P.channel,{config:{broadcast:{self:false}}})
@@ -821,7 +894,7 @@ function renderP0(){
   const pill=document.getElementById('ppill'); pill.hidden=P.follow||P.view===s.cur; pill.textContent='선생님 화면으로 ('+(s.cur+1)+'쪽)';
   if(s.board){ setSlide(stage,null); if(P.mainKey!=='board'){ inter.replaceChildren(); P.mainKey='board'; } P.ink.show('_board',true); return; }
   P.ink.show(item&&item.type==='slide'?item.id:null,false);
-  if(!item){ setSlide(stage,null); inter.replaceChildren(h('div',{class:'inter center'},h('div',{class:'q'},'곧 시작합니다'),h('p',{class:'soft'},'강사가 교안을 준비하고 있어요.'))); P.mainKey='empty'; return; }
+  if(!item){ setSlide(stage,null); inter.replaceChildren(h('div',{class:'inter center'},h('div',{class:'q'},'곧 시작합니다'),h('p',{class:'soft'},'선생님이 교안을 준비하고 있어요.'))); P.mainKey='empty'; return; }
   setSlide(stage,item); P.ink.fit();
   if(item.type==='slide'){ if(P.mainKey!=='slide'){ inter.replaceChildren(); P.mainKey='slide'; } preload(s.items[P.view+1]); return; }
   const st=s.st||{}, key=item.type==='draw'?[item.id,!!st.open,st.t].join('|'):[item.id,!!st.open,item.type==='quiz'&&!!st.reveal,JSON.stringify(s.my),item.answer].join('|'), rkey=JSON.stringify(s.results||null);
@@ -880,7 +953,7 @@ function pForm(item,st,my){
       const inp=h('input',{type:'text',maxlength:'200',placeholder:'답을 써 주세요',autocomplete:'off','aria-label':'답'}), b=h('button',{class:'btn',style:'margin-top:10px'},'제출');
       b.onclick=()=>pAnswer(item,[inp.value.trim()].filter(Boolean),b); inp.addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.isComposing&&!b.disabled) b.click(); }); out.push(inp,b);
     }
-    const n=st.reveal?(my?(my.correct===true?'🎉 정답입니다! +'+(my.score||0)+'점':my.correct===false?'아쉬워요, 오답입니다.':'강사가 답을 확인하고 있어요.'):'답이 공개되었습니다.'):mine?'제출했습니다. 답 공개를 기다려 주세요.':st.open?'':'응답이 마감되었습니다.';
+    const n=st.reveal?(my?(my.correct===true?'🎉 정답입니다! +'+(my.score||0)+'점':my.correct===false?'아쉬워요, 오답입니다.':'선생님이 답을 확인하고 있어요.'):'답이 공개되었습니다.'):mine?'제출했습니다. 답 공개를 기다려 주세요.':st.open?'':'응답이 마감되었습니다.';
     if(n) out.push(h('p',{class:'soft',style:'margin:.8em 0 0;font-weight:600'},n));
     if(st.reveal&&item.answers&&item.answers.length) out.push(h('p',{style:'margin:.4em 0 0'},'✔ 정답: '+item.answers.join(', ')));
     if(st.reveal&&item.explain) out.push(h('p',{style:'margin:.4em 0 0'},'💡 '+item.explain));
@@ -940,7 +1013,7 @@ function pQna(){
   document.body.append(d); fillQ(list); loadQ();
 }
 
-/* ===== 강사: 로그인 ===== */
+/* ===== 선생님: 로그인 ===== */
 const A={token:null};
 async function arpc(fn,args){
   try{ return await rpc(fn,Object.assign({p_token:A.token},args||{})); }
@@ -963,14 +1036,14 @@ async function viewAdminGate(){
     catch(e){ err.textContent=msg(e); btn.disabled=false; }
   };
   btn.onclick=sub; (setup?pw2:pw).addEventListener('keydown',e=>{ if(e.key==='Enter') sub(); });
-  app.replaceChildren(h('div',{class:'narrow'},h('h1',{class:'page-title center'},h('span',{class:'hl'},setup?'처음 설정':'강사 로그인')),
+  app.replaceChildren(h('div',{class:'narrow'},h('h1',{class:'page-title center'},h('span',{class:'hl'},setup?'처음 설정':'선생님 로그인')),
     h('div',{class:'card'},setup?h('p',{class:'soft'},'이 플랫폼을 관리할 비밀번호를 정해 주세요. 8자 이상, 연수방 비밀번호와 다르게 정하세요.'):null,
       h('label',{class:'f'},h('span',null,'관리자 비밀번호'),pw),setup?h('label',{class:'f'},h('span',null,'한 번 더 입력'),pw2):null,err,btn),
     h('p',{class:'center'},h('button',{class:'btn btn-ghost btn-sm',onclick:viewLanding},'← 참여자 화면'))));
   pw.focus();
 }
 
-/* ===== 강사: 관리 화면 ===== */
+/* ===== 선생님: 관리 화면 ===== */
 async function viewAdmin(){
   cleanup();
   app.replaceChildren(h('div',{class:'wrap center soft'},'불러오는 중…'));
@@ -1022,7 +1095,7 @@ function downloadCsv(r){
   const a=h('a',{href:URL.createObjectURL(blob),download:(r.title||'결과')+'.csv'}); document.body.append(a); a.click(); a.remove();
 }
 
-/* ===== 강사: 교안 편집 ===== */
+/* ===== 선생님: 교안 편집 ===== */
 const E={id:null,title:'',items:[],dirty:false};
 async function viewEditor(id){
   cleanup();
@@ -1032,22 +1105,23 @@ async function viewEditor(id){
 }
 function renderEditor(){
   const title=h('input',{type:'text',value:E.title,maxlength:'60','aria-label':'교안 제목'}); title.oninput=()=>{ E.title=title.value; E.dirty=true; };
-  const file=h('input',{type:'file',accept:'application/pdf,image/png,image/jpeg,image/webp',multiple:true,hidden:true}); file.onchange=()=>{ importFiles(Array.from(file.files)); file.value=''; };
+  const file=h('input',{type:'file',accept:'application/pdf,.pdf,.pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation,image/png,image/jpeg,image/webp',multiple:true,hidden:true}); file.onchange=()=>{ importFiles(Array.from(file.files)); file.value=''; };
   const adder=(at)=>h('div',{class:'adder'},['draw','poll','quiz','cloud'].map(t=>h('button',{onclick:()=>editItem({id:rid(),type:t,q:'',options:t==='cloud'||t==='draw'?undefined:['',''],bg:t==='draw'?(prevSlide(at)?'img':'blank'):undefined,answer:t==='quiz'?0:undefined,seconds:t==='quiz'?20:undefined,max:t==='cloud'?3:undefined,live:t==='poll'||t==='cloud'?true:undefined},at)},'＋ '+KIND[t].n)));
   app.replaceChildren(h('div',{class:'wrap'},
     h('div',{class:'row',style:'margin-bottom:var(--gap)'},h('button',{class:'btn btn-ghost btn-sm',onclick:()=>{ if(E.dirty&&!confirm('저장하지 않은 변경이 있습니다. 나갈까요?')) return; viewAdmin(); }},'← 목록'),h('div',{class:'grow'},title),h('button',{class:'btn',id:'esave',onclick:saveDeck},'💾 저장')),
-    h('div',{class:'card',style:'margin-bottom:var(--gap);--tone:var(--pastel-blue)'},h('div',{class:'row'},h('div',{class:'icon-tile','aria-hidden':'true'},'📄'),h('div',{class:'grow'},h('div',{class:'card-title'},'슬라이드 넣기'),h('div',{class:'soft small'},'파워포인트에서 "다른 이름으로 저장 → PDF"로 저장한 파일을 올리세요. 이미지 파일도 됩니다.')),h('button',{class:'btn btn-accent',onclick:()=>file.click()},'PDF 올리기')),file),
+    h('div',{class:'card',style:'margin-bottom:var(--gap);--tone:var(--pastel-blue)'},h('div',{class:'row'},h('div',{class:'icon-tile','aria-hidden':'true'},'📄'),h('div',{class:'grow'},h('div',{class:'card-title'},'슬라이드 넣기'),h('div',{class:'soft small'},'PDF가 가장 정확합니다. 파워포인트에서 "다른 이름으로 저장 → PDF"로 저장해 올리면 슬라이드 속 링크도 그대로 들어옵니다. PPTX도 올릴 수 있지만 간이 변환이라 모양이 조금 달라질 수 있습니다.')),h('button',{class:'btn btn-accent',onclick:()=>file.click()},'PDF·PPT 올리기')),file),
     h('div',{class:'list',id:'elist'},adder(0),E.items.map((it,i)=>[
-      h('div',{class:'item'},h('div',{class:'no'},i+1),
+      h('div',{class:'item','data-i':i},h('button',{class:'grip',type:'button','aria-label':(i+1)+'번 항목 끌어서 순서 바꾸기',title:'끌어서 순서 바꾸기 (키보드는 ↑ ↓)'},'⠿'),h('div',{class:'no'},i+1),
         it.type==='slide'?h('img',{class:'thumb',src:it.img,alt:'슬라이드 '+(i+1),loading:'lazy'}):h('div',{class:'kind',style:'--tone:var('+KIND[it.type].t+')','aria-hidden':'true'},KIND[it.type].e),
-        h('div',{class:'grow'},it.type==='slide'?h('span',{class:'soft'},'슬라이드'):[h('span',{class:'chip'},kindName(it)),h('div',{style:'font-weight:600;margin-top:4px'},it.q||'(질문 없음)'),isShort(it)?h('div',{class:'soft small'},it.answers&&it.answers.length?'정답: '+it.answers.join(', '):'강사가 직접 채점'):null,it.options?h('div',{class:'soft small'},it.options.map((o,j)=>(it.type==='quiz'&&it.answer===j?'✔':'')+o).join(' / ')):null]),
+        h('div',{class:'grow'},it.type==='slide'?[h('span',{class:'soft'},'슬라이드'),linkCount(it)?h('span',{class:'chip b',style:'margin-left:8px'},'🔗 링크 '+linkCount(it)+'개'):null]:[h('span',{class:'chip'},kindName(it)),h('div',{style:'font-weight:600;margin-top:4px'},it.q||'(질문 없음)'),isShort(it)?h('div',{class:'soft small'},it.answers&&it.answers.length?'정답: '+it.answers.join(', '):'선생님이 직접 채점'):null,it.options?h('div',{class:'soft small'},it.options.map((o,j)=>(it.type==='quiz'&&it.answer===j?'✔':'')+o).join(' / ')):null]),
         h('div',{class:'row',style:'gap:4px'},
-          it.type!=='slide'?h('button',{class:'btn btn-sub btn-sm','aria-label':'고치기',onclick:()=>editItem(it,-1)},'✏️'):null,
+          it.type!=='slide'?h('button',{class:'btn btn-sub btn-sm','aria-label':'고치기',onclick:()=>editItem(it,-1)},'✏️'):h('button',{class:'btn btn-sub btn-sm','aria-label':'링크 넣기',title:'이 슬라이드에 링크 넣기',onclick:()=>editLinks(it)},'🔗'),
           h('button',{class:'btn btn-ghost btn-sm','aria-label':'위로',disabled:i===0,onclick:()=>moveItem(i,-1)},'↑'),
           h('button',{class:'btn btn-ghost btn-sm','aria-label':'아래로',disabled:i===E.items.length-1,onclick:()=>moveItem(i,1)},'↓'),
           h('button',{class:'btn btn-danger btn-sm','aria-label':'삭제',onclick:()=>{ E.items.splice(i,1); E.dirty=true; renderEditor(); }},'✕'))),
       adder(i+1)])),
     E.items.length?null:h('p',{class:'soft center'},'아직 비어 있습니다. PDF를 올리거나 활동을 추가해 보세요.')));
+  dragSort(document.getElementById('elist'));
 }
 function moveItem(i,d){ const j=i+d; if(j<0||j>=E.items.length) return; const t=E.items[i]; E.items[i]=E.items[j]; E.items[j]=t; E.dirty=true; renderEditor(); }
 function prevSlide(at){ for(let i=at-1;i>=0;i--) if(E.items[i].type==='slide') return E.items[i]; return null; }
@@ -1102,16 +1176,17 @@ async function importFiles(files){
   const bar=h('i'), txt=h('div',{class:'small soft',style:'margin-top:6px'});
   const dlg=modal('📄 슬라이드 만드는 중',h('div',null,h('div',{class:'progress'},bar),txt,h('p',{class:'soft small'},'끝날 때까지 이 탭을 열어 두세요. 다른 탭으로 가면 변환이 멈출 수 있습니다.')),{sticky:true});
   const say=(t,p)=>{ txt.textContent=t; bar.style.width=(p*100)+'%'; };
-  let added=0;
+  let added=0, nlinks=0, pptx=false;
   try{
     say('준비 중…',0);
     const folder=(await arpc('upload_begin')).folder;
-    const up=async(cv)=>{
+    const up=async(cv,extra)=>{
       const blob=await canvasBlob(cv), name=rid()+'.jpg', path=folder+'/'+name;
       let r=await client().storage.from('slides').upload(path,blob,{contentType:'image/jpeg',cacheControl:'31536000'});
       if(r.error) r=await client().storage.from('slides').upload(path,blob,{contentType:'image/jpeg',cacheControl:'31536000',upsert:false});
       if(r.error) throw new Error('슬라이드 올리기에 실패했습니다: '+r.error.message);
-      E.items.push({id:rid(),type:'slide',img:SB_URL+'/storage/v1/object/public/slides/'+path,w:cv.width,h:cv.height}); added++;
+      const it=Object.assign({id:rid(),type:'slide',img:SB_URL+'/storage/v1/object/public/slides/'+path,w:cv.width,h:cv.height},extra||{});
+      E.items.push(it); added++; nlinks+=linkCount(it);
     };
     for(const f of files){
       if(f.type==='application/pdf'||/\.pdf$/i.test(f.name)){
@@ -1122,21 +1197,46 @@ async function importFiles(files){
           const page=await pdf.getPage(p), v1=page.getViewport({scale:1}), vp=page.getViewport({scale:Math.min(3,1600/v1.width)});
           const cv=document.createElement('canvas'); cv.width=Math.round(vp.width); cv.height=Math.round(vp.height);
           const ctx=cv.getContext('2d'); ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height);
-          await page.render({canvasContext:ctx,viewport:vp}).promise; await up(cv); cv.width=cv.height=0;
+          await page.render({canvasContext:ctx,viewport:vp}).promise;
+          let links=[]; // PDF 안의 링크(주석)를 자리와 함께 가져온다
+          try{ links=(await page.getAnnotations()).filter(a=>a.subtype==='Link'&&a.rect&&okUrl(a.url||a.unsafeUrl)).slice(0,40).map(a=>{ const r=vp.convertToViewportRectangle(a.rect), q=n=>Math.round(Math.max(0,Math.min(1,n))*1e4)/1e4; return [q(Math.min(r[0],r[2])/vp.width),q(Math.min(r[1],r[3])/vp.height),q(Math.abs(r[2]-r[0])/vp.width),q(Math.abs(r[3]-r[1])/vp.height),a.url||a.unsafeUrl]; }); }catch(e){}
+          await up(cv,links.length?{links:links}:null); cv.width=cv.height=0;
         }
-      }else if(/^image\//.test(f.type)){
+      }else if(/\.pptx$/i.test(f.name)){
+        say(f.name+' 여는 중…',0);
+        if(!window.pptxPreview) await loadScript(PPTXLIB);
+        if(!window.html2canvas) await loadScript(H2C);
+        const box=h('div',{style:'position:fixed;left:-99999px;top:0;width:1600px;pointer-events:none','aria-hidden':'true'}); document.body.append(box);
+        try{
+          const buf=await f.arrayBuffer(); let pv=window.pptxPreview.init(box,{width:1600,height:900,mode:'slide'}), px=await pv.load(buf.slice(0));
+          const hh=Math.round(1600*px.height/px.width);
+          if(Math.abs(hh-900)>1){ try{ pv.destroy(); }catch(e){} box.replaceChildren(); pv=window.pptxPreview.init(box,{width:1600,height:hh,mode:'slide'}); px=await pv.load(buf.slice(0)); }
+          const size=await pptxSize(px); try{ await document.fonts.ready; }catch(e){}
+          for(let i=0;i<pv.slideCount;i++){
+            say(f.name+' — '+(i+1)+' / '+pv.slideCount+'쪽 변환 중',i/pv.slideCount);
+            try{ pv.removeCurrentSlide(); }catch(e){}
+            pv.renderSingleSlide(i);
+            const el=box.querySelector('.pptx-preview-slide-wrapper'); if(!el) continue;
+            await Promise.all(Array.from(el.querySelectorAll('img')).map(im=>im.complete?0:new Promise(r=>{ im.onload=im.onerror=r; })));
+            const cv=await window.html2canvas(el,{scale:1,backgroundColor:'#ffffff',logging:false,useCORS:true});
+            await up(cv,await pptxLinks(px,i,size)); cv.width=cv.height=0;
+          }
+          pptx=true;
+        }finally{ box.remove(); }
+      }else if(/\.ppt$/i.test(f.name)) toast('옛 형식(.ppt)은 열 수 없습니다. 파워포인트에서 .pptx나 PDF로 저장해 주세요.');
+      else if(/^image\//.test(f.type)){
         say(f.name+' 올리는 중',0.5);
         const bmp=await createImageBitmap(f), sc=Math.min(1,1600/bmp.width), cv=document.createElement('canvas');
         cv.width=Math.round(bmp.width*sc); cv.height=Math.round(bmp.height*sc);
         const ctx=cv.getContext('2d'); ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height); ctx.drawImage(bmp,0,0,cv.width,cv.height); await up(cv);
-      }else toast('PDF나 이미지 파일만 올릴 수 있습니다. PPT는 PDF로 저장해 주세요.');
+      }else toast('PDF, PPTX, 이미지 파일만 올릴 수 있습니다.');
     }
   }catch(e){ toast(msg(e)); }
   E.importing=false; dlg.close();
-  if(added){ E.dirty=true; renderEditor(); toast('슬라이드 '+added+'장을 넣었습니다. 저장을 눌러 주세요.'); }
+  if(added){ E.dirty=true; renderEditor(); toast('슬라이드 '+added+'장'+(nlinks?', 링크 '+nlinks+'개':'')+'를 넣었습니다. '+(pptx?'PPT는 간이 변환이라 모양이 원본과 다를 수 있으니 목록에서 확인해 주세요. ':'')+'저장을 눌러 주세요.'); }
 }
 
-/* ===== 강사: 진행(발표) 화면 ===== */
+/* ===== 선생님: 진행(발표) 화면 ===== */
 const H={ink:null,wall:null,pen:false,ichain:Promise.resolve(),sid:null,d:null,ch:null,hch:null,poll:null,tick:null,tab:'join',side:true,chain:Promise.resolve(),gen:0,pending:0,off:0,key:'',ctlKey:'',sideKey:'',mainKey:''};
 async function viewHost(sid){
   cleanup(); const g=H.gen; H.sid=sid; H.d=null; H.key=''; H.ctlKey=''; H.sideKey=''; H.mainKey=''; H.pending=0; H.chain=Promise.resolve(); H.ichain=Promise.resolve(); H.pen=false; H.tab='join'; H.side=window.innerWidth>=900;
@@ -1189,7 +1289,7 @@ function hInkInit(stage){
     const iv=H.ink, g=H.gen; iv.pending++; iv.cache[k]=iv.cache[k]||{v:0,strokes:[]}; iv.cache[k].strokes=iv.pad.strokes; let bad=false;
     H.ichain=H.ichain.then(()=>arpc('host_ink',{p_session:H.sid,p_key:k,p_op:op,p_stroke:s||null})).then(r=>{ const c=iv.cache[k]; bad=r.v!==c.v+1; c.v=r.v; iv.vers[k]=r.v; if(g===H.gen) send({k:k,op:'sync'}); }).catch(e=>{ bad=true; if(g===H.gen) toast('판서를 저장하지 못했습니다. '+msg(e)); }).then(()=>{ iv.pending--; if(bad&&!iv.pending&&g===H.gen&&iv.key) iv.fetch(); });
   };
-  H.ink=makeInk(stage,{get:k=>arpc('host_ink_get',{p_session:H.sid,p_key:k}),onTap:()=>hGo(1),onBack:()=>hGo(-1),
+  H.ink=makeInk(stage,{item:()=>H.d?H.d.deck.items[H.d.session.cur]:null,get:k=>arpc('host_ink_get',{p_session:H.sid,p_key:k}),onTap:()=>hGo(1),onBack:()=>hGo(-1),
     onPart:(k,s)=>{ if(s.p.length<=2) sent=0; if(Date.now()-last>=Math.max(150,(H.d.online||0)*10)&&(s.t||s.p.length-sent>=4)) part(k,s); },
     onEnd:(k,s)=>{ if(sent>s.p.length) sent=0; part(k,s,true); sent=0; write(k,'add',s); }});
   const pad=H.ink.pad; pad.tool.c=1;
@@ -1229,7 +1329,7 @@ function renderH0(){
   const s=d.session, items=d.deck.items, item=items[s.cur], st=(item&&s.item_state[item.id])||{};
   document.getElementById('htitle').textContent=s.title+(s.status==='closed'?' (종료됨)':'');
   document.getElementById('hpeople').textContent='👥 '+d.online+' / '+d.people+'명';
-  const lk=document.getElementById('hlock'); lk.textContent=s.lock?'🔒 화면 고정':'🔓 자유 넘김'; lk.className='btn btn-sm '+(s.lock?'':'btn-accent'); lk.title=s.lock?'참여자 화면이 강사 화면을 그대로 따라옵니다':'참여자가 슬라이드를 자유롭게 넘겨 볼 수 있습니다';
+  const lk=document.getElementById('hlock'); lk.textContent=s.lock?'🔒 화면 고정':'🔓 자유 넘김'; lk.className='btn btn-sm '+(s.lock?'':'btn-accent'); lk.title=s.lock?'참여자 화면이 선생님 화면을 그대로 따라옵니다':'참여자가 슬라이드를 자유롭게 넘겨 볼 수 있습니다';
   document.getElementById('hpage').textContent=items.length?(s.cur+1)+' / '+items.length:'교안이 비어 있습니다';
   document.getElementById('hprev').disabled=s.cur<=0; document.getElementById('hnext').disabled=s.cur>=items.length-1;
   const stage=document.getElementById('hstage'), inter=document.getElementById('hinter'), ctl=document.getElementById('hctl');

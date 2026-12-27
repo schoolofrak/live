@@ -108,6 +108,7 @@ input:focus,textarea:focus,select:focus{outline:none;border-color:var(--primary)
 .tx.no{opacity:.75}
 .tsz{min-width:2.2em;text-align:center;font-family:var(--font-title);color:var(--text-soft)}
 .pad.on.mouse{cursor:pointer;box-shadow:none}
+#hstage img.slide,#hstage .blankboard{cursor:pointer;user-select:none;-webkit-user-drag:none}
 .bar{position:relative}
 .interwrap{grid-template-columns:minmax(0,1fr)}
 .inter,.dwrap{min-width:0}
@@ -353,6 +354,10 @@ const KEYS={tab:false}, PADS=new Set();
 window.addEventListener('keydown',e=>{ if(e.key!=='Tab'||!document.querySelector('.pad.on')) return; const a=document.activeElement; if(a&&(/INPUT|TEXTAREA|SELECT/.test(a.tagName)||a.closest('.scrim,.drawer'))) return; KEYS.tab=true; e.preventDefault(); });
 window.addEventListener('keyup',e=>{ if(e.key==='Tab') KEYS.tab=false; });
 window.addEventListener('blur',()=>{ KEYS.tab=false; });
+window.addEventListener('keydown',e=>{ // Ctrl+Z 되돌리기, Ctrl+Shift+Z(또는 Ctrl+Y) 다시 실행
+  if(!(e.ctrlKey||e.metaKey)||(e.code!=='KeyZ'&&e.code!=='KeyY')||/INPUT|TEXTAREA|SELECT/.test((e.target&&e.target.tagName)||'')) return;
+  for(const p of PADS){ if(p.on&&p.el.isConnected&&!p.el.hidden&&p.actions){ e.preventDefault(); const f=(e.code==='KeyY'||e.shiftKey)?p.actions.redo:p.actions.undo; if(f) f(); return; } }
+});
 document.addEventListener('paste',e=>{ // 판서 중에 붙여넣으면 글자 상자로 들어간다
   if(/INPUT|TEXTAREA|SELECT/.test((e.target&&e.target.tagName)||'')) return;
   const t=((e.clipboardData&&e.clipboardData.getData('text'))||'').trim(); if(!t) return;
@@ -436,9 +441,12 @@ function makePad(o){
   pad.set=(list)=>{ pad.strokes=list; rebuild(); pad.draw(); };
   pad.enable=(v)=>{ pad.on=v; cv.classList.toggle('on',v); if(!v){ finish(); closeText(true); } };
   pad.busy=()=>!!cur||!!ed;
+  pad.redoStack=[];
+  pad.undo=()=>{ const n=pad.strokes.length; if(!n||cur||ed) return null; const s=pad.strokes[n-1]; pad.set(pad.strokes.slice(0,-1)); pad.redoStack.push(s); return s; };
+  pad.redo=()=>{ if(cur||ed) return null; const s=pad.redoStack.pop(); if(!s) return null; pad.strokes.push(s); paintStroke(bctx,s,k()); pad.draw(); return s; };
   const pos=e=>{ const r=cv.getBoundingClientRect(), f=U/r.width; return [Math.round((e.clientX-r.left)*f),Math.round((e.clientY-r.top)*f)]; };
   const add=(e)=>{ const q=pos(e), p=cur.p, n=p.length; if(cur.t){ p[2]=q[0]; p[3]=q[1]; return; } if(n&&Math.abs(p[n-2]-q[0])+Math.abs(p[n-1]-q[1])<4) return; if(n<8000) p.push(q[0],q[1]); };
-  function commit(s){ pad.strokes.push(s); paintStroke(bctx,s,k()); pad.draw(); if(o.onEnd) o.onEnd(s); }
+  function commit(s){ pad.redoStack=[]; pad.strokes.push(s); paintStroke(bctx,s,k()); pad.draw(); if(o.onEnd) o.onEnd(s); }
   function finish(){ if(!cur) return; const s=cur; cur=null; pid=null; if(s.t&&Math.abs(s.p[2]-s.p[0])+Math.abs(s.p[3]-s.p[1])<10){ pad.draw(); return; } commit(s); }
   function openText(q,val){
     const r=cv.getBoundingClientRect(), kc=r.width/U, t=pad.tool, fsz=t.ts, c=t.h||t.e?0:t.c;
@@ -477,7 +485,7 @@ function makePad(o){
   return pad;
 }
 function penBar(pad,o){
-  const bar=h('div',{class:'penbar',role:'toolbar','aria-label':'판서 도구'});
+  const bar=h('div',{class:'penbar',role:'toolbar','aria-label':'판서 도구'}); pad.actions=o;
   const draw=()=>{
     const t=pad.tool, pw=()=>t.big?16:7, size=d=>{ let i=0; TSIZES.forEach((v,j)=>{ if(Math.abs(v-t.ts)<Math.abs(TSIZES[i]-t.ts)) i=j; }); t.ts=TSIZES[Math.max(0,Math.min(TSIZES.length-1,i+d))]; }, b=(on,label,fn,kid)=>h('button',{class:'pb'+(on?' on':''),type:'button','aria-label':label,title:label,'aria-pressed':on?'true':'false',onclick:()=>{ fn(); draw(); }},kid);
     bar.replaceChildren(...[
@@ -489,7 +497,7 @@ function penBar(pad,o){
       [b(false,'글자 작게',()=>size(-1),'가−'),h('span',{class:'tsz','aria-label':'글자 크기 '+t.ts,title:'글자 크기'},t.ts),b(false,'글자 크게',()=>size(1),'가+')],
       h('i',{class:'sep','aria-hidden':'true'}),
       b(!!t.e,'지우개',()=>Object.assign(t,{e:1,w:70}),'지우개'),
-      b(false,'되돌리기',o.undo,'↶'), b(false,'모두 지우기',o.clear,'🗑'), o.extra||null].flat(2).filter(Boolean));
+      b(false,'되돌리기 (Ctrl+Z)',o.undo,'↶'), o.redo?b(false,'다시 실행 (Ctrl+Shift+Z)',o.redo,'↷'):null, b(false,'모두 지우기',o.clear,'🗑'), o.extra||null].flat(2).filter(Boolean));
     pad.el.classList.toggle('mouse',t.m==='p'&&!t.e); pad.syncText(); if(o.onTool) o.onTool();
   };
   bar.addEventListener('mousedown',e=>e.preventDefault()); // 버튼을 눌러도 글자 상자의 커서가 유지되게
@@ -513,7 +521,7 @@ function makeInk(stage,o){
   stage.addEventListener('load',fit,true);
   iv.show=(key,boardOn)=>{
     board.hidden=!boardOn;
-    if(key!==iv.key){ pad.enable(false); iv.key=key; pad.live.clear(); pad.el.hidden=!key; pad.set(key&&iv.cache[key]?iv.cache[key].strokes:[]); if(o.onKey) o.onKey(key); }
+    if(key!==iv.key){ pad.enable(false); iv.key=key; pad.redoStack=[]; pad.live.clear(); pad.el.hidden=!key; pad.set(key&&iv.cache[key]?iv.cache[key].strokes:[]); if(o.onKey) o.onKey(key); }
     fit(); requestAnimationFrame(fit); iv.links(); iv.sync();
   };
   iv.sync=(vers)=>{ if(vers) iv.vers=vers; if(!iv.key||iv.pending) return; if((iv.vers[iv.key]||0)!==(iv.cache[iv.key]?iv.cache[iv.key].v:0)) iv.fetch(); };
@@ -753,7 +761,7 @@ function pDraw(item,st,my){
   };
   const touch=(now)=>{ d.strokes=pad.strokes; d.dirty=true; say(); clearTimeout(P.dt); P.dt=setTimeout(save,now?0:900); };
   if(P.dpad) P.dpad.destroy(); const pad=P.dpad=makePad({onEnd:()=>touch()}); pad.tool.ts=56; pad.strokes=d.strokes; pad.enable(!!st.open); b.box.append(pad.el);
-  const bar=st.open?penBar(pad,{colors:4,hl:true,undo:()=>{ if(pad.strokes.length){ pad.set(pad.strokes.slice(0,-1)); touch(); } },clear:()=>{ if(pad.strokes.length&&confirm('쓴 내용을 모두 지울까요?')){ pad.set([]); touch(); } }}):null;
+  const bar=st.open?penBar(pad,{colors:4,hl:true,undo:()=>{ if(pad.undo()) touch(); },redo:()=>{ if(pad.redo()) touch(); },clear:()=>{ if(pad.strokes.length&&confirm('쓴 내용을 모두 지울까요?')){ pad.set([]); pad.redoStack=[]; touch(); } }}):null;
   const sub=st.open?h('button',{class:'btn'},d.done?'다시 제출':'제출하기'):null;
   if(sub) sub.onclick=()=>{ pad.flush(); if(!pad.strokes.length) return toast('먼저 풀이를 써 주세요'); d.done=true; sub.textContent='다시 제출'; touch(true); };
   const size=()=>{ const W=wrap.clientWidth; if(!W) return; const w=Math.min(W,Math.max(240,window.innerHeight*.62/b.ar)); b.box.style.width=w+'px'; pad.size(b.box.clientWidth,b.box.clientHeight); };
@@ -1042,6 +1050,10 @@ async function viewHost(sid){
     h('div',{class:'body'},stage,h('div',{class:'side',id:'hside'})),
     h('div',{class:'bar',id:'hbot'},h('button',{class:'btn btn-sub',id:'hprev',onclick:()=>hGo(-1)},'◀ 이전'),h('span',{class:'chip',id:'hpage'}),h('button',{class:'btn',id:'hnext',onclick:()=>hGo(1)},'다음 ▶'),h('button',{class:'btn btn-ghost',id:'hpen',onclick:()=>{ H.pen=!H.pen; renderH(); }},'✏️ 판서'),h('button',{class:'btn btn-ghost',id:'hboard',onclick:()=>{ const on=!H.d.session.board; if(on) H.pen=true; hSet({board:on}); }},'빈 칠판'),h('span',{class:'grow',id:'hgrow'}),h('div',{class:'row',id:'hctl'}),h('button',{class:'btn btn-ghost',id:'hfold',title:'메뉴 접기',onclick:()=>hFold(true)},'▼ 접기'))));
   hInkInit(stage);
+  // 판서를 끈 상태에서도 교안을 누르면 다음 장, 오른쪽 버튼은 이전 장
+  const onSlide=e=>!e.target.closest('a,button,textarea,.penbar,.inter')&&(e.target.classList.contains('slide')||e.target.classList.contains('blankboard'));
+  stage.addEventListener('click',e=>{ if(onSlide(e)) hGo(1); });
+  stage.addEventListener('contextmenu',e=>{ if(e.pointerType!=='touch'&&onSlide(e)){ e.preventDefault(); hGo(-1); } });
   H.ch=client().channel('lg:'+H.d.session.channel,{config:{broadcast:{self:false}}})
     .on('broadcast',{event:'state'},()=>hPing()).on('broadcast',{event:'ink'},m=>{ if(H.ink) H.ink.event(m&&m.payload); }).subscribe(); // 태블릿과 PC에서 함께 진행할 때
   H.hch=client().channel('lg:'+H.d.session.channel+':h',{config:{broadcast:{self:false}}})
@@ -1050,7 +1062,7 @@ async function viewHost(sid){
     .subscribe();
   H.tick=setInterval(hTick,250);
   H.poll=setInterval(()=>{ if(!document.hidden) loadH(); },5000);
-  document.onkeydown=e=>{ if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)||document.querySelector('.scrim')) return; if(e.key==='Escape'&&!document.fullscreenElement){ hPresent(false); return; } if(e.key==='ArrowRight'||e.key==='PageDown'||e.key===' '){ e.preventDefault(); hGo(1); } else if(e.key==='ArrowLeft'||e.key==='PageUp'){ e.preventDefault(); hGo(-1); } };
+  document.onkeydown=e=>{ if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)||document.querySelector('.scrim')) return; if(e.key==='Escape'&&!document.fullscreenElement){ hPresent(false); return; } if(e.ctrlKey||e.metaKey||e.altKey) return; if(e.key==='ArrowRight'||e.key==='ArrowDown'||e.key==='PageDown'||e.key===' '){ e.preventDefault(); hGo(1); } else if(e.key==='ArrowLeft'||e.key==='ArrowUp'||e.key==='PageUp'){ e.preventDefault(); hGo(-1); } };
   renderH();
 }
 const hPing=debounce(()=>loadH(),350);
@@ -1077,7 +1089,7 @@ function hInkInit(stage){
     onPart:(k,s)=>{ if(s.p.length<=2) sent=0; if(Date.now()-last>=Math.max(150,(H.d.online||0)*10)&&(s.t||s.p.length-sent>=4)) part(k,s); },
     onEnd:(k,s)=>{ if(sent>s.p.length) sent=0; part(k,s,true); sent=0; write(k,'add',s); }});
   const pad=H.ink.pad; pad.tool.c=1;
-  const bar=penBar(pad,{colors:4,hl:true,mouse:true,onTool:()=>{ const st=document.getElementById('hstage'), pb=document.getElementById('hpenbar'); if(st&&pb&&!pb.hidden) st.style.paddingBottom=(pb.offsetHeight+20)+'px'; if(H.ink){ H.ink.fit(); H.ink.links(); } },undo:()=>{ if(pad.strokes.length){ pad.set(pad.strokes.slice(0,-1)); write(H.ink.key,'undo'); } },clear:()=>{ if(pad.strokes.length&&confirm('이 화면의 판서를 모두 지울까요?')){ pad.set([]); write(H.ink.key,'clear'); } }});
+  const bar=penBar(pad,{colors:4,hl:true,mouse:true,onTool:()=>{ const st=document.getElementById('hstage'), pb=document.getElementById('hpenbar'); if(st&&pb&&!pb.hidden) st.style.paddingBottom=(pb.offsetHeight+20)+'px'; if(H.ink){ H.ink.fit(); H.ink.links(); } },undo:()=>{ if(pad.undo()) write(H.ink.key,'undo'); },redo:()=>{ const s=pad.redo(); if(s) write(H.ink.key,'add',s); },clear:()=>{ if(pad.strokes.length&&confirm('이 화면의 판서를 모두 지울까요?')){ pad.set([]); pad.redoStack=[]; write(H.ink.key,'clear'); } }});
   bar.classList.add('float'); bar.id='hpenbar'; bar.hidden=true; stage.append(bar);
 }
 function hGrade(id,k,ok){ arpc('host_grade',{p_session:H.sid,p_item:id,p_key:k,p_ok:ok}).then(()=>{ hSend(); loadH(); }).catch(e=>toast(msg(e))); }

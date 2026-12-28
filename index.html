@@ -166,6 +166,17 @@ textarea.inktext{position:absolute;z-index:7;min-height:0;margin:0;padding:0 2px
 .linklayer .urlchips{position:absolute;left:8px;bottom:8px;display:flex;flex-wrap:wrap;gap:6px;max-width:calc(100% - 16px)}
 .linklayer .urlchips a{position:static;border-radius:var(--radius-sm)}
 .linklayer .urlchips a:hover{background:var(--b)}
+.breakview{position:fixed;inset:0;z-index:55;display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:clamp(8px,2.2vh,24px);padding:clamp(16px,4vw,48px);overflow:auto;background:var(--bg),var(--card);text-align:center}
+.breakview .bt{font-family:var(--font-title);font-size:clamp(1.8rem,min(6vw,9vh),4.5rem);line-height:1.2}
+.breakview .bn{font-family:var(--font-title);font-size:clamp(4.5rem,min(24vw,38vh),19rem);line-height:1;color:var(--primary-dark);font-variant-numeric:tabular-nums}
+.breakview .bbar{flex:none;width:min(80vw,60rem);height:clamp(10px,2vh,20px);border-radius:999px;background:var(--selected);overflow:hidden}
+.breakview .bbar>i{display:block;height:100%;border-radius:999px;background:var(--accent)}
+.breakview .bu{font-size:clamp(1.05rem,min(2.6vw,4.5vh),2rem);font-weight:700}
+.breakview .bm{font-size:clamp(1rem,min(2.4vw,4vh),1.8rem);color:var(--text-soft);max-width:36em}
+.breakview .bm:empty{display:none}
+.breakview.warn .bn{color:var(--danger-dark)}
+.breakview.done .bn{font-size:clamp(3.2rem,min(15vw,28vh),11rem);color:var(--danger-dark)}
+.breakview .bctl{justify-content:center;margin-top:clamp(4px,2vh,20px)}
 .timerbox{position:absolute;left:10px;top:10px;z-index:7;min-width:7.5em;padding:8px 18px;border-radius:var(--radius-sm);border-left:8px solid var(--accent);background:var(--card);box-shadow:var(--shadow-hover);text-align:center;pointer-events:none}
 .timerbox .tt{font-size:.85rem;font-weight:700;color:var(--text-soft);max-width:14em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .timerbox .tn{font-family:var(--font-title);font-size:clamp(1.6rem,1.2rem + 2vw,2.8rem);line-height:1.15;font-variant-numeric:tabular-nums}
@@ -314,7 +325,7 @@ function client(){ if(!sb){ if(!window.supabase) throw new Error('실시간 서�
 async function rpc(fn,args){ const r=await client().rpc(fn,args||{}); if(r.error) throw new Error(r.error.message||'ERR'); return r.data; }
 function loadScript(src){ return new Promise((ok,no)=>{ const s=document.createElement('script'); s.src=src; s.onload=ok; s.onerror=()=>no(new Error('도구를 불러오지 못했습니다: '+src)); document.head.append(s); }); }
 function joinUrl(code){ return (PUBLIC_URL||BOOT.appUrl||'')+'?c='+encodeURIComponent(code); }
-function cleanup(){ clearInterval(P.poll); clearInterval(P.tick); clearInterval(H.poll); clearInterval(H.tick); clearTimeout(P.dt); if(H.wall){ H.wall.stop(); H.wall=null; } hNoteFlush(); for(const o of [P,H]){ if(o.ink){ o.ink.stop(); o.ink=null; } if(o.pins){ o.pins.stop(); o.pins=null; } } H.gen=(H.gen||0)+1; for(const o of [P,H]){ for(const k of ['ch','hch']){ if(o[k]){ try{ client().removeChannel(o[k]); }catch(e){} o[k]=null; } } } document.onkeydown=null; document.querySelectorAll('.drawer,.scrim').forEach(x=>x.remove()); }
+function cleanup(){ clearInterval(P.poll); clearInterval(P.tick); clearInterval(H.poll); clearInterval(H.tick); clearTimeout(P.dt); if(H.wall){ H.wall.stop(); H.wall=null; } hNoteFlush(); for(const o of [P,H]){ if(o.ink){ o.ink.stop(); o.ink=null; } if(o.pins){ o.pins.stop(); o.pins=null; } } H.gen=(H.gen||0)+1; for(const o of [P,H]){ for(const k of ['ch','hch']){ if(o[k]){ try{ client().removeChannel(o[k]); }catch(e){} o[k]=null; } } } document.onkeydown=null; document.querySelectorAll('.drawer,.scrim,.breakview').forEach(x=>x.remove()); }
 
 /* ===== 결과 그리기 (선생님·참여자 공용) ===== */
 function barsEl(item,res,mine){
@@ -845,21 +856,55 @@ function clockDraw(stage,t,off,edit){
   if(el._t!==txt+t.title){ el._t=txt+t.title; el.querySelector('.tn').textContent=txt; el.querySelector('.tt').textContent=t.title||'타이머'; el.classList.toggle('warn',left>0&&sec<=10); el.classList.toggle('done',left<=0); }
   if(edit&&left<=0&&el._live===t.end&&el._beep!==t.end){ el._beep=t.end; beep(); }
 }
-function hTimerDlg(){
-  if(!H.d) return; const cur=H.d.session.timer, last=lsGet('lg:timer')||{};
-  const title=h('input',{type:'text',maxlength:'40',placeholder:'예) 모둠 토의',value:(cur&&cur.title)||last.title||''}), mi=h('input',{type:'number',min:'0',max:'180',inputmode:'numeric',value:String(Math.floor((last.secs||180)/60)),'aria-label':'분'}), se=h('input',{type:'number',min:'0',max:'59',inputmode:'numeric',value:String((last.secs||180)%60),'aria-label':'초'}), err=h('div',{class:'err',role:'alert'});
-  const start=()=>{
-    const secs=Math.round((+mi.value||0)*60+(+se.value||0)); if(!(secs>0)||secs>86400){ err.textContent='시간을 1초 이상으로 정해 주세요.'; return; }
-    const t={title:title.value.trim(),secs:secs}; lsSet('lg:timer',t);
-    try{ const C=window.AudioContext||window.webkitAudioContext; H.ac=H.ac||new C(); if(H.ac.resume) H.ac.resume(); }catch(e){}
-    hSet({timer:t}); m.close();
+/* ===== 전체 화면 타이머: 쉬는 시간처럼 화면을 모두 덮고 안내한다 ===== */
+function breakDraw(t,off,edit){
+  let el=document.querySelector('.breakview');
+  if(!t||!(t.end>0)){ if(el) el.remove(); return; }
+  if(!el){
+    el=h('div',{class:'breakview',role:'timer','aria-label':'전체 화면 타이머'},h('div',{class:'bt'}),h('div',{class:'bn'}),h('div',{class:'bbar'},h('i')),h('div',{class:'bu'}),h('div',{class:'bm'}),
+      edit?h('div',{class:'row bctl'},h('button',{class:'btn btn-sub',onclick:()=>hSet({brk_add:60})},'＋1분'),h('button',{class:'btn btn-sub',onclick:()=>hSet({brk_add:300})},'＋5분'),h('button',{class:'btn btn-ghost',onclick:()=>hTimerDlg('full')},'바꾸기'),h('button',{class:'btn',onclick:()=>hSet({brk:null})},'교안으로 돌아가기')):null);
+    document.body.append(el);
+  }
+  const left=Math.max(0,t.end-(Date.now()+off)), sec=Math.ceil(left/1000), txt=left>0?(Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')):'시간 끝!';
+  if(left>0) el._live=t.end;
+  el.querySelector('.bbar>i').style.width=Math.min(100,left/((t.secs||1)*10))+'%';
+  const key=[txt,t.title,t.msg,t.end].join('|');
+  if(el._k!==key){
+    el._k=key; const d=new Date(t.end-off), hr=d.getHours(), q=c=>el.querySelector(c);
+    q('.bt').textContent=t.title||'쉬는 시간'; q('.bn').textContent=txt; q('.bm').textContent=t.msg||'';
+    q('.bu').textContent=left>0?(hr<12?'오전 ':'오후 ')+(hr%12||12)+'시 '+(d.getMinutes()?d.getMinutes()+'분':'')+'까지':'곧 다시 시작합니다';
+    el.classList.toggle('warn',left>0&&sec<=10); el.classList.toggle('done',left<=0);
+  }
+  if(edit&&left<=0&&el._live===t.end&&el._beep!==t.end){ el._beep=t.end; beep(); }
+}
+function hTimerDlg(mode){
+  if(!H.d) return; const ses=H.d.session, val={small:lsGet('lg:timer')||{title:'',secs:180},full:lsGet('lg:break')||{title:'쉬는 시간',msg:'',secs:600}};
+  if(ses.timer) val.small.title=ses.timer.title; if(ses.brk){ val.full.title=ses.brk.title; val.full.msg=ses.brk.msg; }
+  let full=mode==='full';
+  const title=h('input',{type:'text',maxlength:'40'}), text=h('input',{type:'text',maxlength:'100',placeholder:'예) 간식은 뒤쪽 책상에 있어요'}), mi=h('input',{type:'number',min:'0',max:'180',inputmode:'numeric','aria-label':'분'}), se=h('input',{type:'number',min:'0',max:'59',inputmode:'numeric','aria-label':'초'}), err=h('div',{class:'err',role:'alert'});
+  const secsOf=()=>Math.round((+mi.value||0)*60+(+se.value||0)), b1=h('button',{type:'button',onclick:()=>pick(false)},'작은 타이머'), b2=h('button',{type:'button',onclick:()=>pick(true)},'전체 화면 (쉬는 시간)');
+  const hint=h('p',{class:'soft small'}), names=h('div',{class:'row',style:'margin:-6px 0 14px'},['쉬는 시간','점심시간','실습 시간','곧 시작합니다'].map(n=>h('button',{class:'btn btn-ghost btn-sm',type:'button',onclick:()=>{ title.value=n; }},n))), fmsg=h('label',{class:'f'},h('span',null,'안내 문구 (선택)'),text), ok=h('button',{class:'btn'}), stop=h('button',{class:'btn btn-danger',onclick:()=>{ hSet(full?{brk:null}:{timer:null}); m.close(); }},'타이머 끝내기');
+  const show=()=>{
+    const v=full?val.full:val.small, on=!!(full?ses.brk:ses.timer);
+    title.value=v.title||''; title.placeholder=full?'예) 쉬는 시간':'예) 모둠 토의'; text.value=v.msg||''; mi.value=String(Math.floor(v.secs/60)); se.value=String(v.secs%60);
+    [[b1,!full],[b2,full]].forEach(x=>{ x[0].className=x[1]?'on':''; x[0].setAttribute('aria-pressed',x[1]?'true':'false'); });
+    hint.textContent=full?'모든 참여자의 화면을 덮고 남은 시간을 크게 보여 줍니다.':'교안 왼쪽 위에 작게 보입니다. 교안은 계속 볼 수 있어요.';
+    names.hidden=fmsg.hidden=!full; stop.hidden=!on; ok.textContent=on?'다시 시작':'시작'; err.textContent='';
   };
-  [title,mi,se].forEach(x=>x.addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.isComposing){ e.preventDefault(); start(); } }));
-  const m=modal('⏱ 타이머',h('div',null,
-    h('label',{class:'f'},h('span',null,'제목'),title),
+  const pick=f=>{ if(f===full) return; Object.assign(full?val.full:val.small,{title:title.value,secs:secsOf()},full?{msg:text.value}:{}); full=f; show(); };
+  const start=()=>{
+    const secs=secsOf(); if(!(secs>0)||secs>86400){ err.textContent='시간을 1초 이상으로 정해 주세요.'; return; }
+    const t={title:title.value.trim(),secs:secs}; if(full) t.msg=text.value.trim(); lsSet(full?'lg:break':'lg:timer',t);
+    try{ const C=window.AudioContext||window.webkitAudioContext; H.ac=H.ac||new C(); if(H.ac.resume) H.ac.resume(); }catch(e){}
+    hSet(full?{brk:t}:{timer:t}); m.close();
+  };
+  ok.onclick=start; [title,text,mi,se].forEach(x=>x.addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.isComposing){ e.preventDefault(); start(); } }));
+  show();
+  const m=modal('⏱ 타이머',h('div',null,h('div',{class:'tabs'},b1,b2),hint,
+    h('label',{class:'f'},h('span',null,'제목'),title),names,fmsg,
     h('div',{class:'f'},h('span',null,'시간'),h('div',{class:'row',style:'flex-wrap:nowrap'},mi,h('span',null,'분'),se,h('span',null,'초'))),
-    h('div',{class:'row',style:'margin-bottom:12px'},[1,3,5,10,15].map(n=>h('button',{class:'btn btn-ghost btn-sm',type:'button',onclick:()=>{ mi.value=String(n); se.value='0'; }},n+'분'))),
-    err,h('div',{class:'row'},h('button',{class:'btn',onclick:start},cur?'다시 시작':'시작'),cur?h('button',{class:'btn btn-danger',onclick:()=>{ hSet({timer:null}); m.close(); }},'타이머 끝내기'):null,h('button',{class:'btn btn-sub',onclick:()=>m.close()},'취소'))));
+    h('div',{class:'row',style:'margin-bottom:12px'},[1,3,5,10,15,20].map(n=>h('button',{class:'btn btn-ghost btn-sm',type:'button',onclick:()=>{ mi.value=String(n); se.value='0'; }},n+'분'))),
+    err,h('div',{class:'row'},ok,stop,h('button',{class:'btn btn-sub',onclick:()=>m.close()},'취소'))));
 }
 
 /* ===== 첫 화면 ===== */
@@ -1011,7 +1056,7 @@ function renderP0(){
   }
 }
 function pTick(){
-  clockDraw(document.getElementById('pstage'),P.s&&P.s.timer,P.off,false);
+  clockDraw(document.getElementById('pstage'),P.s&&P.s.timer,P.off,false); breakDraw(P.s&&P.s.status==='open'?P.s.brk:null,P.off,false);
   const s=P.s, box=document.getElementById('ptimer'); if(!s||!box) return;
   const item=s.items[P.view], st=s.st||{};
   if(!item||item.type!=='quiz'||!(item.seconds>0)||!st.open||s.my){ if(box.firstChild) box.replaceChildren(); return; }
@@ -1356,7 +1401,7 @@ async function viewHost(sid){
       h('button',{class:'btn btn-ghost btn-sm',id:'hfull','aria-label':'전체 보기',title:'전체 보기: 메뉴를 아래 한 줄로 모으고 교안을 크게 봅니다',onclick:()=>hPresent(!document.getElementById('hroom').classList.contains('present'))},'⛶'),
       h('button',{class:'btn btn-sub btn-sm',id:'hsidebtn',onclick:()=>{ H.side=!H.side; H.sideKey=''; renderH(); }},'☰ 패널')),
     h('div',{class:'body'},stage,h('div',{class:'side',id:'hside'})),
-    h('div',{class:'bar',id:'hbot'},h('button',{class:'btn btn-sub',id:'hprev',onclick:()=>hGo(-1)},'◀ 이전'),h('span',{class:'chip',id:'hpage'}),h('button',{class:'btn',id:'hnext',onclick:()=>hGo(1)},'다음 ▶'),h('button',{class:'btn btn-ghost',id:'hpen',onclick:()=>{ H.pen=!H.pen; renderH(); }},'✏️ 판서'),h('button',{class:'btn btn-ghost',id:'hboard',onclick:()=>{ const on=!H.d.session.board; if(on) H.pen=true; hSet({board:on}); }},'빈 칠판'),h('button',{class:'btn btn-ghost',id:'hcap',title:'화면 일부를 캡처해 고정합니다 (F1)',onclick:hCapture},'📌 캡처'),h('button',{class:'btn btn-ghost',id:'hclock',title:'타이머를 모든 화면에 띄웁니다',onclick:hTimerDlg},'⏱ 타이머'),h('span',{class:'grow',id:'hgrow'}),h('div',{class:'row',id:'hctl'}),h('button',{class:'btn btn-ghost',id:'hfold',title:'메뉴 접기',onclick:()=>hFold(true)},'▼ 접기'))));
+    h('div',{class:'bar',id:'hbot'},h('button',{class:'btn btn-sub',id:'hprev',onclick:()=>hGo(-1)},'◀ 이전'),h('span',{class:'chip',id:'hpage'}),h('button',{class:'btn',id:'hnext',onclick:()=>hGo(1)},'다음 ▶'),h('button',{class:'btn btn-ghost',id:'hpen',onclick:()=>{ H.pen=!H.pen; renderH(); }},'✏️ 판서'),h('button',{class:'btn btn-ghost',id:'hboard',onclick:()=>{ const on=!H.d.session.board; if(on) H.pen=true; hSet({board:on}); }},'빈 칠판'),h('button',{class:'btn btn-ghost',id:'hcap',title:'화면 일부를 캡처해 고정합니다 (F1)',onclick:hCapture},'📌 캡처'),h('button',{class:'btn btn-ghost',id:'hclock',title:'타이머를 모든 화면에 띄웁니다',onclick:()=>hTimerDlg()},'⏱ 타이머'),h('span',{class:'grow',id:'hgrow'}),h('div',{class:'row',id:'hctl'}),h('button',{class:'btn btn-ghost',id:'hfold',title:'메뉴 접기',onclick:()=>hFold(true)},'▼ 접기'))));
   hInkInit(stage);
   H.notes={}; H.pchain=Promise.resolve(); H.pins=makePins(stage,{edit:true,onChange:hPinsSave});
   arpc('host_ink_get',{p_session:sid,p_key:'_pins'}).then(r=>{ if(g===H.gen&&H.pins) H.pins.set(r.strokes); }).catch(()=>{});
@@ -1372,7 +1417,7 @@ async function viewHost(sid){
     .subscribe();
   H.tick=setInterval(hTick,250);
   H.poll=setInterval(()=>{ if(!document.hidden) loadH(); },5000);
-  document.onkeydown=e=>{ if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)||document.querySelector('.scrim')) return; if(e.key==='Escape'&&!document.fullscreenElement){ hPresent(false); return; } if(e.key==='F1'){ e.preventDefault(); hCapture(); return; } if(e.ctrlKey||e.metaKey||e.altKey) return; if(e.key==='ArrowRight'||e.key==='ArrowDown'||e.key==='PageDown'||e.key===' '){ e.preventDefault(); hGo(1); } else if(e.key==='ArrowLeft'||e.key==='ArrowUp'||e.key==='PageUp'){ e.preventDefault(); hGo(-1); } };
+  document.onkeydown=e=>{ if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)||document.querySelector('.scrim,.breakview')) return; if(e.key==='Escape'&&!document.fullscreenElement){ hPresent(false); return; } if(e.key==='F1'){ e.preventDefault(); hCapture(); return; } if(e.ctrlKey||e.metaKey||e.altKey) return; if(e.key==='ArrowRight'||e.key==='ArrowDown'||e.key==='PageDown'||e.key===' '){ e.preventDefault(); hGo(1); } else if(e.key==='ArrowLeft'||e.key==='ArrowUp'||e.key==='PageUp'){ e.preventDefault(); hGo(-1); } };
   renderH();
 }
 const hPing=debounce(()=>loadH(),350);
@@ -1407,7 +1452,7 @@ function throttle(fn,ms){ let last=0,t=null; return function(){ const n=Date.now
 const hRelay=throttle(()=>{ const d=H.d; if(!d||!H.ch) return; const it=d.deck.items[d.session.cur], st=it&&d.session.item_state[it.id]; if(st&&st.reveal) H.ch.send({type:'broadcast',event:'res',payload:{}}); },1200);
 const hRelayQ=throttle(()=>{ if(H.ch) H.ch.send({type:'broadcast',event:'qna',payload:{}}); },1500);
 function hTick(){
-  clockDraw(document.getElementById('hstage'),H.d&&H.d.session.timer,H.off,true);
+  clockDraw(document.getElementById('hstage'),H.d&&H.d.session.timer,H.off,true); breakDraw(H.d&&H.d.session.brk,H.off,true);
   const d=H.d, box=document.getElementById('htimer'); if(!d||!box) return;
   const it=d.deck.items[d.session.cur], st=(it&&d.session.item_state[it.id])||{};
   if(!it||it.type!=='quiz'||!(it.seconds>0)||!st.open||!st.t){ if(box.firstChild) box.replaceChildren(); return; }
@@ -1423,6 +1468,8 @@ function hSet(patch){
   if('lock' in patch) s.lock=patch.lock;
   if('board' in patch) s.board=patch.board;
   if('react' in patch) s.react=patch.react;
+  if('brk' in patch) s.brk=patch.brk?Object.assign({},patch.brk,{end:Date.now()+H.off+patch.brk.secs*1000}):null;
+  if(patch.brk_add&&s.brk) s.brk=Object.assign({},s.brk,{secs:s.brk.secs+patch.brk_add,end:Math.max(s.brk.end,Date.now()+H.off)+patch.brk_add*1000});
   if('timer' in patch) s.timer=patch.timer?{title:patch.timer.title,secs:patch.timer.secs,end:Date.now()+H.off+patch.timer.secs*1000}:null;
   if('qna' in patch) s.qna=patch.qna;
   if('cur' in patch){ s.cur=patch.cur; H.d.results=null; }
